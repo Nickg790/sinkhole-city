@@ -134,7 +134,6 @@ html,body{height:100%;margin:0;background:#a9d6ec;color:var(--ink);font:16px/1.5
   </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="stage-metro.js"></script>
 <script src="stage-state.js"></script>
 <script src="stage-country.js"></script>
@@ -564,29 +563,56 @@ addEventListener('resize',resize);
 // ---------- 2 players (PeerJS, phone to phone) ----------
 const peer={x:9e4,z:9e4,R:0,tx:9e4,tz:9e4,tR:0,lvl:1,st:-1,sc:0,seen:false,done:false};
 const MP={on:false,role:null,mode:'race',pc:null,conn:null,ate:[],code:'',sendT:0,cool:0,seed:0};
-const PFX='sinkholecity-v1-';
-function mpSend(m){try{if(MP.conn&&MP.conn.open)MP.conn.send(m)}catch(e){}}
+// Phones talk through a free public message relay (MQTT over secure WebSocket), so it works on any Wi-Fi or mobile data.
+// Several relays are tried; the host listens on all of them and answers on whichever the guest reached.
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+const TOPIC='sinkholecity-7f3k/v2/';
+const TE=new TextEncoder(),TD=new TextDecoder();
+function mqStr(t){const b=TE.encode(t);return[b.length>>8,b.length&255,...b]}
+function mqPkt(h,body){const len=[];let n=body.length;do{let d=n%128;n=Math.floor(n/128);if(n>0)d|=128;len.push(d)}while(n>0);return new Uint8Array([h,...len,...body])}
+// a tiny MQTT 3.1.1 client: connect, subscribe, publish (QoS 0), keep-alive pings
+function mqConnect(url,sub,onMsg,onUp,onDown){
+  let ws;try{ws=new WebSocket(url,'mqtt')}catch(e){onDown&&onDown();return null}
+  ws.binaryType='arraybuffer';const c={ws,up:false,closed:false,ping:0};let buf=new Uint8Array(0);
+  const send=a=>{try{if(ws.readyState===1)ws.send(a)}catch(e){}};
+  c.pub=(topic,obj)=>{if(!c.up)return;send(mqPkt(0x30,[...mqStr(topic),...TE.encode(JSON.stringify(obj))]))};
+  c.close=()=>{if(c.closed)return;c.closed=true;clearInterval(c.ping);try{send(new Uint8Array([0xe0,0]));ws.close()}catch(e){}};
+  ws.onopen=()=>send(mqPkt(0x10,[...mqStr('MQTT'),4,2,0,30,...mqStr('sc'+Math.random().toString(36).slice(2,12))]));
+  ws.onmessage=ev=>{const d=new Uint8Array(ev.data),nb=new Uint8Array(buf.length+d.length);nb.set(buf);nb.set(d,buf.length);buf=nb;
+    for(;;){if(buf.length<2)break;let mul=1,len=0,i=1,b;do{if(i>=buf.length)return;b=buf[i++];len+=(b&127)*mul;mul*=128}while(b&128);
+      if(buf.length<i+len)break;const type=buf[0]>>4,qos=(buf[0]>>1)&3,body=buf.subarray(i,i+len);buf=buf.slice(i+len);
+      if(type===2){if(body[1]===0){send(mqPkt(0x82,[0,1,...mqStr(sub),0]))}else{c.close();onDown&&onDown()}}
+      else if(type===9){c.up=true;c.ping=setInterval(()=>send(new Uint8Array([0xc0,0])),20000);onUp&&onUp(c)}
+      else if(type===3){const tl=(body[0]<<8)|body[1];let off=2+tl+(qos?2:0);try{onMsg(JSON.parse(TD.decode(body.subarray(off))),c)}catch(e){}}}};
+  ws.onerror=()=>{};ws.onclose=()=>{const was=!c.closed;c.closed=true;clearInterval(c.ping);c.up=false;if(was)onDown&&onDown()};
+  return c}
+function mpSend(m){const L=MP.conn;if(L&&L.open)L.c.pub(L.out,m)}
 function mpStatus(t){$('#mpStatus').textContent=t}
 const peerHere=()=>MP.on&&MP.mode!=='side'&&peer.seen&&peer.st===stageIdx&&state!=='warp';
-function mpClose(msg){if(MP.conn)try{MP.conn.close()}catch(e){}if(MP.pc)try{MP.pc.destroy()}catch(e){}MP.conn=MP.pc=null;
+function mpClose(msg){for(const c of MP.socks||[])c&&c.close();MP.socks=[];clearInterval(MP.hb);clearTimeout(MP.jt);MP.conn=null;
   if(MP.on&&msg)toast(msg,3000);MP.on=false;peer.seen=false;$('#pChip').classList.add('hidden')}
-function mpWire(c){MP.conn=c;
-  c.on('data',mpRecv);
-  c.on('close',()=>{const was=MP.on;MP.conn=null;MP.on=false;peer.seen=false;$('#pChip').classList.add('hidden');
-    if(was)toast('Your partner left. Keep playing solo!',3000);else mpStatus('Connection closed.')});
-  c.on('error',()=>mpStatus('Connection problem. Try again.'))}
-function mpHost(){if(typeof Peer==='undefined'){mpStatus('2 players needs the internet version of the app.');return}
-  mpClose();const A='ABCDEFGHJKLMNPQRSTUVWXYZ';MP.code=Array.from({length:4},()=>A[Math.floor(Math.random()*A.length)]).join('');
+function mpLinked(c,out){MP.conn={open:true,c,out};MP.last=performance.now();for(const s2 of MP.socks)if(s2&&s2!==c)s2.close();MP.socks=[c];
+  clearInterval(MP.hb);MP.hb=setInterval(()=>{if(!MP.conn)return;if(state!=='play'&&state!=='warp')mpSend({t:'ping'});
+    if(performance.now()-MP.last>12000){const was=MP.on;mpClose();if(was)toast('Lost your partner. Keep playing solo!',3000);else mpStatus('Lost the connection. Try again.')}},2000)}
+function mpIn(m,c){MP.last=performance.now();if(m.t==='ping'||m.t==='hello'||m.t==='welcome')return;mpRecv(m)}
+function mpHost(){if(typeof WebSocket==='undefined'){mpStatus('2 players needs the internet version of the app.');return}
+  mpClose();const A='ABCDEFGHJKLMNPQRSTUVWXYZ';MP.code=Array.from({length:4},()=>A[Math.floor(Math.random()*A.length)]).join('');MP.role='host';
   $('#mpPick').classList.add('hidden');$('#mpWait').classList.remove('hidden');$('#mpShow').textContent=MP.code;$('#mpWaitText').textContent='Tell your partner this code:';mpStatus('Opening a room…');
-  const pc=MP.pc=new Peer(PFX+MP.code);
-  pc.on('open',()=>mpStatus('Waiting for your partner to join…'));
-  pc.on('error',e=>{if(e&&e.type==='unavailable-id'){mpHost();return}mpStatus('Could not open a room ('+(e&&e.type||'error')+'). Check the internet and try again.')});
-  pc.on('connection',c=>{if(MP.conn){c.close();return}mpWire(c);c.on('open',()=>{MP.role='host';mpStart()})})}
-function mpJoin(){if(typeof Peer==='undefined'){mpStatus('2 players needs the internet version of the app.');return}
+  const inbox=TOPIC+MP.code+'/h',out=TOPIC+MP.code+'/g';let ups=0,downs=0;
+  MP.socks=BROKERS.map(u=>mqConnect(u,inbox,(m,c)=>{
+      if(m.t==='hello'){if(!MP.conn){c.pub(out,{t:'welcome'});mpLinked(c,out);mpStatus('Partner joined!');mpStart()}else if(MP.conn.c===c)c.pub(out,{t:'welcome'});return}
+      if(MP.conn&&MP.conn.c===c)mpIn(m,c)},
+    ()=>{if(!ups++)mpStatus('Waiting for your partner to join…')},
+    ()=>{if(++downs>=BROKERS.length&&!ups)mpStatus('Could not open a room. Check the internet and try again.')}))}
+function mpJoin(){if(typeof WebSocket==='undefined'){mpStatus('2 players needs the internet version of the app.');return}
   const code=$('#mpCode').value.trim().toUpperCase();if(!/^[A-Z]{4}$/.test(code)){mpStatus('Type the 4-letter code from the host phone.');return}
-  mpClose();mpStatus('Connecting…');const pc=MP.pc=new Peer();
-  pc.on('open',()=>{const c=pc.connect(PFX+code,{reliable:true});mpWire(c);c.on('open',()=>{MP.role='guest';mpStatus('Connected! Waiting for the host…')})});
-  pc.on('error',e=>mpStatus(e&&e.type==='peer-unavailable'?'No game with that code. Check it and try again.':'Could not connect ('+(e&&e.type||'error')+'). Try the same Wi-Fi.'))}
+  mpClose();MP.role='guest';mpStatus('Connecting…');const inbox=TOPIC+code+'/g',out=TOPIC+code+'/h';let tries=0,downs=0;
+  MP.socks=BROKERS.map(u=>mqConnect(u,inbox,(m,c)=>{
+      if(!MP.conn){mpLinked(c,out);mpStatus('Connected! Starting…')}
+      if(MP.conn.c===c)mpIn(m,c)},
+    c=>{const say=()=>{if(MP.conn||c.closed||MP.role!=='guest')return;c.pub(out,{t:'hello'});if(++tries<40)setTimeout(say,700)};say()},
+    ()=>{if(++downs>=BROKERS.length&&!MP.conn)mpStatus('Could not reach the internet relay. Check your connection and try again.')}));
+  MP.jt=setTimeout(()=>{if(!MP.conn)mpStatus('No game with that code yet. Check the code, and that the host phone is still on the waiting screen.')},12000)}
 function mpStart(){MP.seed=newSeed();mpSend({t:'start',seed:MP.seed,mode:MP.mode});mpBegin(MP.seed)}
 function mpBegin(sd){MP.on=true;MP.ate=[];MP.cool=0;peer.seen=false;peer.done=false;peer.sc=0;$('#mpMenu').classList.add('hidden');
   $('#pChip').classList.remove('hidden');play('rush',sd);
@@ -625,7 +651,7 @@ function showVs(){const el=$('#eVs');if(!MP.conn&&!peer.seen){el.classList.add('
     :'You '+score.toLocaleString()+' vs partner '+peer.sc.toLocaleString()+(MP.mode==='side'&&!peer.done?' (still playing)':' · '+w);el.classList.remove('hidden')}
 let mpSel='race';
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{mpSel=b.dataset.m;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
-$('#play2').onclick=()=>{$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#mpMenu').classList.remove('hidden');$('#mpPick').classList.remove('hidden');$('#mpWait').classList.add('hidden');mpStatus(typeof Peer==='undefined'?'2 players works in the installed app (the online version), not in this preview.':'')};
+$('#play2').onclick=()=>{$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#mpMenu').classList.remove('hidden');$('#mpPick').classList.remove('hidden');$('#mpWait').classList.add('hidden');mpStatus('')};
 $('#mpHost').onclick=()=>{MP.mode=mpSel;mpHost()};
 $('#mpJoin').onclick=mpJoin;$('#mpCode').addEventListener('keydown',e=>{if(e.key==='Enter')mpJoin()});
 $('#mpBack').onclick=()=>{mpClose();$('#mpMenu').classList.add('hidden');$('#menu').classList.remove('hidden');state==='over'&&(state='menu')};
