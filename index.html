@@ -53,6 +53,7 @@ html,body{height:100%;margin:0;background:#a9d6ec;color:var(--ink);font:16px/1.5
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .btn{flex:1 1 150px;min-height:52px;border:0;border-radius:14px;font:600 19px Fredoka,system-ui,sans-serif;cursor:pointer;background:var(--pink);color:#fff;box-shadow:0 4px 0 var(--pinkd);transition:transform .08s}
 .btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--pinkd)}
+.fbBtn{background:#004c54;box-shadow:0 4px 0 #002a2f;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;padding:8px}.fbBtn small{font:600 13px Nunito,system-ui,sans-serif;opacity:.85}
 .btn.alt{background:#efeaf7;color:var(--ink);box-shadow:0 4px 0 #cfc6e2}
 .small{font-size:14px;color:var(--muted);margin:14px 0 0}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:6px 0 18px}
@@ -115,6 +116,7 @@ html,body{height:100%;margin:0;background:#a9d6ec;color:var(--ink);font:16px/1.5
   <div class="ov" id="menu">
     <h1>Sinkhole City</h1>
     <p>You are a tiny hole in Philadelphia. Swallow people, pretzels and pigeons, fill the bar to grow, and work your way up to the biggest landmarks in the city.</p>
+    <div class="row mp" style="margin:4px 0 14px"><button class="btn fbBtn" id="playFb" type="button">🏈 Football at the Linc<small>Call plays vs the computer or each other</small></button></div>
     <h2 class="pickh">Pick a landmark</h2>
     <div class="levels" id="levels" role="list"></div>
     <div class="row mp">
@@ -165,6 +167,7 @@ html,body{height:100%;margin:0;background:#a9d6ec;color:var(--ink);font:16px/1.5
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="stage-philly.js"></script>
+<script src="football.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -690,7 +693,7 @@ function step(dt){
   if(state==='play'){elapsed+=dt;if(mode==='rush'){timeLeft-=dt;if(timeLeft<=0){timeLeft=0;if(!(MP.on&&MP.role==='guest'&&MP.mode!=='side'))finish()}}hud();goalHud()}
 }
 let last=performance.now();
-function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;T+=dt;gu.tm.value=T;if(state==='play'||state==='menu'||state==='warp')step(dt);renderer.render(scene,camera);requestAnimationFrame(loop)}
+function loop(now){if(window.FB_ON){last=now;requestAnimationFrame(loop);return}const dt=Math.min(.05,(now-last)/1000);last=now;T+=dt;gu.tm.value=T;if(state==='play'||state==='menu'||state==='warp')step(dt);renderer.render(scene,camera);requestAnimationFrame(loop)}
 function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
 addEventListener('resize',resize);
 
@@ -832,6 +835,7 @@ $('#againFree').onclick=()=>{$('#end').classList.add('hidden');goalObj=null;goal
 $('#toMenu').onclick=showMenu;
 $('#rotL').onclick=()=>{yawT-=Math.PI/4};$('#rotR').onclick=()=>{yawT+=Math.PI/4};
 $('#endBtn').onclick=()=>{if(state==='play')finish()};
+$('#playFb').onclick=()=>{if(window.FB&&typeof THREE!=='undefined')window.FB.open(()=>{canvas.focus&&canvas.focus()})};
 $('#mute').onclick=()=>{muted=!muted;$('#mute').textContent=muted?'Sound off':'Sound on'};
 window.claude?.hot?.snapshot?.(()=>({best}));
 function boot(d){if(d&&d.best)best=Math.max(best,+d.best||0);resize();startOverride=null;reset();state='menu';hud();

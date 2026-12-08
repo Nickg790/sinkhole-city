@@ -459,11 +459,30 @@ window.STAGES.philly={
     {const [x,z]=cell(25,7);TH('Penn Treaty monument',.8,4.5,'treaty',()=>[b('#cfc6b3',1.4,.6,1.4,0,.3,0),b('#e2dccd',.8,3.6,.8,0,2.4,0),P('roof','#e2dccd',.9,.6,.9,0,4.5,0,PI/4)],x,z,{ry:0})}
     // ---------- South Philly sports complex: arena, football stadium, ballpark ----------
     {const [ax,az]=cell(13,25);TH('Arena',20,15,'arena',()=>[b('#5f6b78',32,12,26,0,6,0),b('#9fb4c8',32.2,3,26.2,0,9,0),b('#8a9198',30,1.5,24,0,12.75,0),b('#f74902',10,2.2,.2,0,9.5,13.15),b('#006bb6',10,2.2,.2,0,9.5,-13.15),b('#3f4a55',8,3,.2,0,1.5,13.1)],ax,az,{ry:0});exC(ax,az,19)}
-    {const [fx,fz]=cell(16,25);TH('Football stadium',22,15,'linc',()=>{const ps=[b('#2f6b3a',30,.1,22,0,.05,0),b('#3f8a3c',24,.14,12,0,.07,0),b(GREEN,3,.16,12,-10.5,.08,0),b(GREEN,3,.16,12,10.5,.08,0)];
-        for(let k=0;k<5;k++)ps.push(b('#f4f4f4',.15,.17,12,-6+k*3,.09,0));
-        for(const [f,h,c] of[[.68,3,'#0b5a63'],[.82,6.5,'#a5acaf'],[.95,10,'#0b5a63']])for(let k=0;k<30;k++){const a=k/30*2*PI;ps.push(b(c,4.6*f,h,2.6,sin(a)*19*f,h/2,cos(a)*15*f,a))}
-        for(let k=0;k<30;k++){const a=k/30*2*PI;ps.push(b('#c8ccd0',4.7,11.5,.6,sin(a)*19.3,5.75,cos(a)*15.3,a))}
-        for(const s of[-1,1])ps.push(b('#dfe4e8',18,.4,3.4,0,13,s*15.5,0,s*.25),b('#1d1d1f',.5,3.5,7,s*18.8,12.5,0),b('#2fd0ff',.52,2.6,6,s*18.85,12.5,0));return ps},fx,fz,{ry:0});exC(fx,fz,20)}
+    {const [fx,fz]=cell(16,25);TH('Football stadium',22,15,'linc2',()=>{
+        // the Linc: rounded bowl in midnight green and silver, tall sideline decks under curved wing roofs, low end zones with big video boards
+        const hx=12.5,hz=6,ps=[b('#2c6b35',2*hx+1,.1,2*hz+1,0,.05,0)];
+        for(let k=0;k<10;k++)ps.push(b(k%2?'#3d8c3f':'#46993f',2,.14,10.6,-9+k*2,.07,0));
+        for(const sx of[-1,1])ps.push(b(GREEN,2,.15,10.6,sx*11,.075,0),b('#f4f4f4',.12,.17,10.6,sx*10,.09,0));
+        for(let k=1;k<10;k++)ps.push(b('#f4f4f4',.1,.16,10.6,-10+k*2,.085,0));
+        for(const sz of[-1,1])ps.push(b('#f4f4f4',24,.16,.12,0,.085,sz*5.3));
+        ps.push(cyl(GREEN,2.4,.17,0,.09,0),cyl('#f4f4f4',1.7,.18,0,.095,0),cyl(GREEN,1.4,.19,0,.1,0));
+        for(const sx of[-1,1])ps.push(b('#ffd200',.12,2.4,.12,sx*12.2,1.2,0),b('#ffd200',.1,.1,2.2,sx*12.2,2.4,0),b('#ffd200',.1,1.4,.1,sx*12.2,3.1,1.1),b('#ffd200',.1,1.4,.1,sx*12.2,3.1,-1.1));
+        const seat=['#0b5a63','#0e6b75','#0b5a63','#a5acaf','#0e6b75','#0b5a63'];
+        const ring=(o,h,c,ends,corner)=>{ // a stepped seating row o units outside the field, h tall
+          for(const sz of[-1,1])ps.push(b(c,2*hx,h,1.05,0,h/2,sz*(hz+o)));
+          if(ends)for(const sx of[-1,1])ps.push(b(c,1.05,h,2*hz,sx*(hx+o),h/2,0));
+          if(corner)for(const sx of[-1,1])for(const sz of[-1,1])for(let k=0;k<4;k++){const t=(k+.5)/4*PI/2;
+            ps.push(b(c,o*PI/8*1.15+.35,h,1.05,sx*(hx+o*sin(t)),h/2,sz*(hz+o*cos(t)),Math.atan2(sz*sin(t),sx*cos(t))))}};
+        for(let i=0;i<6;i++)ring(i+.7,.5+i*.75,seat[i],true,true);
+        ring(6.6,5.6,'#c3c9cd',true,true); // concourse band
+        for(let i=0;i<3;i++)ring(7.4+i,6.6+i*1.4,i===1?'#0e6b75':'#0b5a63',false,true);
+        for(const sz of[-1,1]){ps.push(b('#d9dee2',2*hx+4,3.4,.4,0,9.4,sz*(hz+10.1)),b(GREEN,2*hx+4,.8,.42,0,8,sz*(hz+10.1)));
+          for(let k=0;k<12;k++){const x0=-15+k*2.5+1.25,y=12.6+Math.pow(x0/15,2)*3.2,sl=2*3.2*x0/225;ps.push(b('#eef1f3',2.7,.35,5.2,x0,y,sz*(hz+7.6),0,0,Math.atan(sl)))}
+          for(const x0 of[-14,-5,5,14])ps.push(b('#9aa3a8',.4,12.5+Math.pow(x0/15,2)*3.2,.4,x0,(12.5+Math.pow(x0/15,2)*3.2)/2,sz*(hz+10.2)))}
+        for(const sx of[-1,1]){ps.push(b('#3a3f44',.6,9,.6,sx*(hx+6),4.5,-3.5),b('#3a3f44',.6,9,.6,sx*(hx+6),4.5,3.5),b('#1d1d1f',.8,4.2,10,sx*(hx+6),10.5,0),b('#1f7fb8',.82,3.4,9,sx*(hx+5.95),10.5,0),b('#2fd0ff',.84,.8,9,sx*(hx+5.93),9.3,0),b(GREEN,.84,.6,10,sx*(hx+5.93),12.4,0))}
+        for(const sx of[-1,1])for(const sz of[-1,1])ps.push(b('#9aa3a8',.35,14,.35,sx*(hx+5),7,sz*(hz+7)),b('#fff6c8',1.6,1,.3,sx*(hx+5),14.3,sz*(hz+7)));
+        return ps},fx,fz,{ry:0});exC(fx,fz,20)}
     {const [bx,bz]=cell(19,25);TH('Ballpark',20,18,'cbp',()=>{const ps=[b('#3f8a3c',30,.1,30,0,.05,0),b('#b98a5a',10,.12,10,-5,.08,5,PI/4),b('#3f8a3c',6.4,.14,6.4,-5,.1,5,PI/4),cyl('#b98a5a',1.4,.3,-5,.15,5)];
         for(const [x,z] of[[-10,10],[-5,10.5],[0,5],[-5,0],[-10.5,5]])ps.push(b('#f4f4f4',.5,.2,.5,x,.2,z));
         for(let k=0;k<32;k++){const a=k/32*2*PI,da=Math.abs(((a-3*PI/4)+3*PI)%(2*PI)-PI);
