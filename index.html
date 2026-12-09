@@ -668,17 +668,17 @@ canvas.addEventListener('wheel',e=>{e.preventDefault();zf=Math.max(ZMIN(),Math.m
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 const ptrs=new Map();let gest=null,rdrag=null,pan=null;
 const gInfo=()=>{const [a,b]=[...ptrs.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y)||1,a:Math.atan2(b.y-a.y,b.x-a.x),y:(a.y+b.y)/2}};
-canvas.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+canvas.addEventListener('pointerdown',e=>{if(e.isPrimary||e.pointerType==='mouse'){ptrs.clear();gest=null}ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(ptrs.size===2&&(state==='play'||state==='tour')){joy=null;pan=null;stick.style.display='none';const g=gInfo();gest={...g,zf,yawT,tiltT};e.stopImmediatePropagation();return}
-  if((e.button===2||e.shiftKey)&&(state==='play'||state==='tour')){rdrag={x:e.clientX,y:e.clientY,yawT,tiltT};e.stopImmediatePropagation();return}
+  if((e.button===2||e.shiftKey)&&state==='tour'){rdrag={x:e.clientX,y:e.clientY,yawT,tiltT};e.stopImmediatePropagation();return}
   if(state==='tour'){pan={id:e.pointerId,x:e.clientX,y:e.clientY};try{canvas.setPointerCapture(e.pointerId)}catch(_){}e.stopImmediatePropagation()}},true);
 canvas.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(p){p.x=e.clientX;p.y=e.clientY}
-  if(gest&&ptrs.size>=2){const g=gInfo();zf=Math.max(ZMIN(),Math.min(ZMAX(),gest.zf*gest.d/g.d));yawT=gest.yawT-(g.a-gest.a);tiltT=Math.max(.08,Math.min(1.45,gest.tiltT+(g.y-gest.y)*.006));tourFly=null;e.stopImmediatePropagation();return}
+  if(gest&&ptrs.size>=2){const g=gInfo();zf=Math.max(ZMIN(),Math.min(ZMAX(),gest.zf*gest.d/g.d));if(state==='tour'){yawT=gest.yawT-(g.a-gest.a);tiltT=Math.max(.08,Math.min(1.45,gest.tiltT+(g.y-gest.y)*.006))}tourFly=null;e.stopImmediatePropagation();return}
   if(rdrag){yawT=rdrag.yawT-(e.clientX-rdrag.x)*.006;tiltT=Math.max(.08,Math.min(1.45,rdrag.tiltT+(e.clientY-rdrag.y)*.005));tourFly=null;e.stopImmediatePropagation();return}
   if(pan&&e.pointerId===pan.id){const dx=e.clientX-pan.x,dy=e.clientY-pan.y;pan.x=e.clientX;pan.y=e.clientY;const k=(9+R*5.6)*zf*1.45*1.6/Math.max(320,innerHeight),ys=Math.sin(yaw),yc=Math.cos(yaw);
     hole.x-=(dx*yc+dy*ys)*k;hole.z-=(-dx*ys+dy*yc)*k;tourFly=null;e.stopImmediatePropagation()}},true);
 const ptrUp=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)gest=null;if(rdrag&&!ptrs.size)rdrag=null;if(pan&&pan.id===e.pointerId)pan=null};
-canvas.addEventListener('pointerup',ptrUp,true);canvas.addEventListener('pointercancel',ptrUp,true);
+addEventListener('pointerup',ptrUp,true);addEventListener('pointercancel',ptrUp,true);
 canvas.addEventListener('pointerdown',e=>{if(state!=='play')return;joy={id:e.pointerId,x0:e.clientX,y0:e.clientY,x:0,y:0};try{canvas.setPointerCapture(e.pointerId)}catch(_){}
   stick.style.display='block';stick.style.left=e.clientX+'px';stick.style.top=e.clientY+'px';knob.style.transform='';canvas.style.cursor='grabbing'});
 canvas.addEventListener('pointermove',e=>{if(!joy||e.pointerId!==joy.id)return;let dx=e.clientX-joy.x0,dy=e.clientY-joy.y0;const l=Math.hypot(dx,dy),mx=60;if(l>mx){dx*=mx/l;dy*=mx/l}
@@ -815,10 +815,9 @@ function mpJoin(){if(typeof WebSocket==='undefined'){mpStatus('2 players needs t
     c=>{const say=()=>{if(MP.conn||c.closed||MP.role!=='guest')return;c.pub(out,{t:'hello'});if(++tries<40)setTimeout(say,700)};say()},
     ()=>{if(++downs>=BROKERS.length&&!MP.conn)mpStatus('Could not reach the internet relay. Check your connection and try again.')}));
   MP.jt=setTimeout(()=>{if(!MP.conn)mpStatus('No game with that code yet. Check the code, and that the host phone is still on the waiting screen.')},12000)}
-const APP_V=14;
+const APP_V=15;
 // which landmark 2 players starts on: the one after the last you beat together (else the Liberty Bell)
-const mpNextIdx=()=>{let i=0;try{i=+localStorage.getItem('sinkhole-mp-next')||0}catch(e){}return i>=0&&i<LEVELS().length?i:0};
-const mpSetNext=i=>{try{localStorage.setItem('sinkhole-mp-next',String(i))}catch(e){}};
+const mpSetNext=()=>{};try{localStorage.removeItem('sinkhole-mp-next')}catch(e){}
 function mpAdvance(){const nx=LEVELS()[lvlIdx+1];if(won&&nx&&MP.cfg&&MP.cfg.start>=0){MP.cfg.start=lvlIdx+1;MP.cfg.sid=nx.id;mpSetNext(lvlIdx+1)}}
 function mpStart(){MP.seed=newSeed();mpSend({t:'start',seed:MP.seed,mode:MP.mode,cfg:MP.cfg,v:APP_V});mpBegin(MP.seed)}
 function mpBegin(sd){{const L=LEVELS()[MP.cfg.start];TL=MP.cfg.time===-1?(L&&L.time||RUSH):MP.cfg.time||RUSH}spMul=MP.cfg.speed;MP.on=true;MP.ate=[];MP.cool=0;peer.seen=false;peer.done=false;peer.sc=0;$('#mpMenu').classList.add('hidden');
@@ -861,7 +860,7 @@ function showVs(){const el=$('#eVs');if(!MP.conn&&!peer.seen){el.classList.add('
     :'You '+score.toLocaleString()+' vs partner '+peer.sc.toLocaleString()+(MP.mode==='side'&&!peer.done?' (still playing)':' · '+w);el.classList.remove('hidden')}
 let mpSel='race';
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{mpSel=b.dataset.m;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
-$('#play2').onclick=()=>{$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#mpMenu').classList.remove('hidden');$('#mpPick').classList.remove('hidden');$('#mpWait').classList.add('hidden');mpStatus('');const ss=$('#sStart');if(ss.options.length)ss.value=String(mpNextIdx())};
+$('#play2').onclick=()=>{$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#mpMenu').classList.remove('hidden');$('#mpPick').classList.remove('hidden');$('#mpWait').classList.add('hidden');mpStatus('');const ss=$('#sStart');if(ss.options.length)ss.value='0'};
 $('#mpHost').onclick=()=>{MP.mode=mpSel;{const si=+$('#sStart').value;if(si>=0)mpSetNext(si);MP.cfg={time:+$('#sTime').value,start:si,sid:(LEVELS()[si]||{}).id||'',speed:+$('#sSpeed').value,eat:$('#sEat').checked,catchup:$('#sCatch').value==='1'}};mpHost()};
 $('#mpJoin').onclick=mpJoin;$('#mpCode').addEventListener('keydown',e=>{if(e.key==='Enter')mpJoin()});
 $('#mpBack').onclick=()=>{if(MP.conn)mpSend({t:'bye'});mpClose();$('#mpMenu').classList.add('hidden');$('#menu').classList.remove('hidden');state==='over'&&(state='menu')};
@@ -876,7 +875,7 @@ function play(m,sd,lv=-1){
   {const stg=stageDef(0),L0=LEVELS()[lv]||null;if(stg.load&&!stg.ready(L0)){toast('Loading '+(L0&&L0.map==='sports'?'the sports complex':'the map')+'…',6000);stg.load(L0).then(()=>play(m,sd,lv)).catch(e=>{console.error(e);toast('Could not load the map. Check the connection and try again.',4000)});return}}
   if(!sd&&MP.on){mpClose()}if(!MP.on){TL=RUSH;spMul=1}lastFail=false;setTime(0);document.body.classList.remove('touring');$('#tourBar').classList.add('hidden');$('#labels').innerHTML='';
   mode=m;if(!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(ac&&ac.state==='suspended')ac.resume();
-  const L=LEVELS()[lv]||null;lvlIdx=L?lv:-1;startOverride=L&&L.start?L.start:null;buildLevel=L||(MP.on?null:null);zf=1;tiltT=tilt=.56;
+  const L=LEVELS()[lv]||null;lvlIdx=L?lv:-1;startOverride=L&&L.start?L.start:null;buildLevel=L||(MP.on?null:null);zf=1;tiltT=tilt=.56;ptrs.clear();gest=null;rdrag=null;
   reset(sd,0);if(L&&L.size>1){curLvl=L.size;Rt=R=LR(L.size);area=R*R;unl=0;while(unl<unlocks.length&&R*.92>unlocks[unl].s)unl++}
   if(L&&L.time&&!MP.on){mode='rush';timeLeft=L.time}
   goal=L?L.goal:null;goalObj=goal?objs.find(o=>o.name===goal)||(stageDef(0).findGoal&&stageDef(0).findGoal(goal))||null:null;goalNeed=goalObj?needSize(goalObj.s):1;won=false;yaw=yawT=0;

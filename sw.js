@@ -1,5 +1,5 @@
 // Sinkhole City offline cache: app files first from the network (so updates arrive), falling back to the cache.
-const C='sinkhole-v14';
+const C='sinkhole-v15';
 const CORE=['./','index.html','manifest.json','stage-philly.js','stage-real.js','football.js','data/philly-cc.json','data/philly-sports.json',
   'icons/icon-192.png','icons/icon-512.png','https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>Promise.all(CORE.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting()))});
