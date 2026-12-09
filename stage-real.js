@@ -105,10 +105,16 @@ function patch(m,o){m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,E.gu,U);
     .replace('vec4 diffuseColor = vec4( diffuse, opacity );',`
       float rough=roughness,met=metalness;vec3 emi=vec3(0.);
       ${o.hole!==false?`{float d=distance(vWP.xz,hp);if(d<hr&&vWP.y<.6)discard;if(hr2>0.&&distance(vWP.xz,hp2)<hr2&&vWP.y<.6)discard;}`:''}
-      ${o.see?`if(seeH.w>.5){vec3 H=vec3(seeH.x,min(seeH.z*.3,6.),seeH.y),V=H-cameraPosition;float t=dot(vWP-cameraPosition,V)/dot(V,V);
-        if(t>0.&&t<.985){float rad=max(seeH.z*1.2+3.,length(V)*.1)*smoothstep(.0,.6,t)+.6,dd=length(vWP-cameraPosition-V*t);if(dd<rad&&(dd<rad*.78||hs(gl_FragCoord.xy*.37)<(rad-dd)/(rad*.22)))discard;}}`:''}
-      vec3 col=${o.vc?'vColor':'diffuse'};
+      bool cap=false;
+      ${o.see?`{bool inC=false;if(seeH.w>.5){vec2 C2=cameraPosition.xz,D=seeH.xy-C2;float L2=max(dot(D,D),1.),t=dot(vWP.xz-C2,D)/L2;
+        if(t>-.05&&t<1.04){float side=length(vWP.xz-C2-D*max(t,0.)),w=max(seeH.z*1.15+2.5,sqrt(L2)*.035)*(.6+.4*clamp(1.-t,0.,1.)+.25*smoothstep(.9,1.04,t));
+          float ys=mix(cameraPosition.y,seeH.z*.25,clamp(t,0.,1.))-1.5,ex=max(0.,side-w),yc=ys+ex*2.2+ex*ex*.12;
+          if(ex<30.){inC=true;if(vWP.y>yc)discard;}}}
+        ${o.cap?`if(!gl_FrontFacing){if(inC)cap=true;else discard;}`:''}}`:''}
+      vec3 col=${o.vc?'vColor':'diffuse'};vec3 base=col;
+      if(!cap){
       ${o.code||''}
+      }else{col=vec3(0.);rough=1.;met=0.;emi=(base*.16+vec3(.025,.026,.03))*(1.-night*.6);}
       ${o.hole!==false?`{float d=distance(vWP.xz,hp);col*=mix(.3,1.,smoothstep(hr,hr*1.16+.5,d));if(hr2>0.)col*=mix(.3,1.,smoothstep(hr2,hr2*1.16+.5,distance(vWP.xz,hp2)));}`:''}
       vec4 diffuseColor=vec4(col,opacity);`)
     .replace('#include <color_fragment>',o.vc?'':'#include <color_fragment>')
@@ -129,6 +135,7 @@ const BCODE=`
     else if(k<2.5){win=step(.17,f.y)*step(.045,f.x);col=col*.9;}
     else win=step(.3,f.x)*step(f.x,.7)*step(.18,f.y)*step(f.y,.8);
     win*=step(.6,y);
+    {vec2 fw=fwidth(g);float fa=clamp(1.6-max(fw.x,fw.y)*2.2,0.,1.);win=mix(.32,win,fa);}
     float h1=hs(id+vec2(vr*.91,vr*.37));
     vec3 gl=k>1.5&&k<2.5?mix(col*.55,col*1.08,h1*.55+.2*fb(vWP.xz*.02+y*.01)):L(mix(vec3(.12,.15,.18),vec3(.32,.36,.42),h1));
     col=mix(col*(.9+.1*vn(vec2(u*.7,y*1.3))),gl,win);
@@ -138,14 +145,15 @@ const BCODE=`
 let BMAT,BMATF,SWM,PKM,WTM,MKM,TRM,TRMF,LTM,FLM,mats=false;
 function makeMats(){if(mats)return;mats=true;
   U.seeH.value=new T.Vector4(0,0,1,0);
-  const bm=(see,key)=>patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.86,metalness:0,envMapIntensity:1.1}),
-    {key,see,vc:true,vdecl:'attribute vec2 bk;varying vec2 vBK;',vbody:'vBK=bk;',fdecl:'varying vec2 vBK;',code:BCODE,hole:false});
+  const bm=(see,key)=>patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.86,metalness:0,envMapIntensity:1.1,side:see?T.DoubleSide:T.FrontSide,shadowSide:T.BackSide}),
+    {key,see,cap:see,vc:true,vdecl:'attribute vec2 bk;varying vec2 vBK;',vbody:'vBK=bk;',fdecl:'varying vec2 vBK;',code:BCODE,hole:false});
   BMAT=bm(true,'bld');BMATF=bm(false,'bldf');
   SWM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.92,metalness:0}),{key:'sw',vc:true,code:`
     vec2 r=grd(vWP.xz);vec2 g=fract(r/1.55);float j=min(min(g.x,1.-g.x),min(g.y,1.-g.y));
-    vec3 cc=L(vec3(.66,.65,.62))*(.88+.14*fb(vWP.xz*.6));if(j<.035)cc*=.8;
+    float aa=clamp(1.-length(fwidth(r))*3.,0.,1.),ab=clamp(1.-length(fwidth(r))*14.,0.,1.);
+    vec3 cc=L(vec3(.66,.65,.62))*(.88+.14*fb(vWP.xz*.6));if(j<.035)cc*=mix(1.,.8,aa);
     float oc=step(560.,vWP.x)*step(-480.,vWP.z)*step(vWP.z,1150.)*step(.35,hs(floor(vWP.xz/70.)));
-    vec2 bq=fract(r*vec2(4.5,9.));vec3 br=L(vec3(.56,.3,.24))*(.8+.3*hs(floor(r*vec2(4.5,9.))));if(bq.x<.08||bq.y<.1)br=L(vec3(.6,.57,.53));
+    vec2 bq=fract(r*vec2(4.5,9.));vec3 br=L(vec3(.56,.3,.24))*(.8+.3*hs(floor(r*vec2(4.5,9.))));br=mix(L(vec3(.53,.31,.25)),br,ab);if(bq.x<.08||bq.y<.1)br=mix(br,L(vec3(.6,.57,.53)),ab);
     col=mix(cc,br,oc)*col;`});
   PKM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.95,metalness:0}),{key:'pk',vc:true,code:`
     vec2 r=grd(vWP.xz);float n=fb(vWP.xz*.12),n2=vn(vWP.xz*1.7);
@@ -159,7 +167,7 @@ function makeMats(){if(mats)return;mats=true;
   MKM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.7,metalness:0,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
     {key:'mk',vc:true,vdecl:'attribute vec2 md;varying vec2 vMD;',vbody:'vMD=md;',fdecl:'varying vec2 vMD;',code:`
     if(vMD.y>0.&&fract(vMD.x/vMD.y)>.5)discard;col*=.8+.25*vn(vWP.xz*2.3);`});
-  TRM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9,metalness:0}),{key:'tr',see:true,vc:true,hole:false,code:'col*=.9+.2*vn(vWP.xz*.5+vWP.y);'});
+  TRM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9,metalness:0,side:T.DoubleSide,shadowSide:T.BackSide}),{key:'tr',see:true,cap:true,vc:true,hole:false,code:'col*=.9+.2*vn(vWP.xz*.5+vWP.y);'});
   TRMF=new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9});
   LTM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.5,metalness:.3}),{key:'lt',vc:true,hole:false,code:'if(vWP.y>3.8&&col.r>.6)emi=vec3(1.,.85,.6)*night*1.6;'});}
 
@@ -289,7 +297,7 @@ async function build(w,d,prog){
   const nameAt=[[GEO(39.95330,-75.15905),'Reading Terminal Market'],[GEO(39.95190,-75.14200),"Elfreth's Alley"],[GEO(39.95055,-75.14620),'Betsy Ross House']];
   const renamed={};
   for(const [p,nm] of nameAt){let best=-1,ba=1e9;d.b.forEach((b,bi)=>{if(Math.abs(b[3][0]/10-p.x)>250||Math.abs(b[3][1]/10-p.z)>250)return;const r=dec(b[3]);if(inside(p.x,p.z,r)){const a=Math.abs(area(r));if(a<ba){ba=a;best=bi}}});if(best>=0)renamed[best]=nm}
-  const t0=performance.now();
+  const t0=performance.now(),bfp=new Map(),addFp=(x,z,A)=>{const k=gkey(x,z);let a=bfp.get(k);if(!a)bfp.set(k,a=[]);a.push(x,z,A)};
   for(let bi=0;bi<d.b.length;bi++){
     if(bi%2500===0){prog(bi/d.b.length*.7);await tick()}
     if(skip.has(bi))continue;const b=d.b[bi];
@@ -297,7 +305,7 @@ async function build(w,d,prog){
     const holes=[];for(let k=4;k<b.length;k++){let hr=dec(b[k]);if(hr.length<6)continue;if(area(hr)<0)hr=rev(hr);holes.push(hr)}
     let h=b[0]/10,mh=b[1]/10;let name=renamed[bi]||(b[2]>=0?N[b[2]]:'');
     if(/Eastern State Penitentiary/i.test(name))name='Eastern State Penitentiary';if(/Museum of Art \(PMA\)/.test(name))name='Philadelphia Museum of Art';
-    const c=cen(outer),ch=chunkAt(c.x,c.z);if(!ch.gb)ch.gb=new GB();
+    const c=cen(outer),ch=chunkAt(c.x,c.z);if(!ch.gb)ch.gb=new GB();addFp(c.x,c.z,A);
     const r=RNG(bi*7919+13),st=style(h,A,name,r),vr=(r()*250)|0;
     if(name==='Independence Hall'){mh=h}  // its steeple is modelled by hand
     const gb=ch.gb,v0=gb.n,i0=gb.i.length;
@@ -313,6 +321,7 @@ async function build(w,d,prog){
     else building(gb,outer,holes,h,mh,st,vr);
     const s=name==='Reading Terminal Market'?44:sizeOf(A,h);
     const it=addItem({t:0,ch:ch.i,x:c.x,z:c.z,s,h:Math.max(h,mh*.6),name:name||genericName(h,A,st.k,mh>h+6),named:!!name,v0,vn:gb.n-v0,i0,in:gb.i.length-i0});
+    {let br=0;for(let i=0;i<outer.length;i+=2)br=Math.max(br,Math.hypot(outer[i]-c.x,outer[i+1]-c.z));it.ring=outer;it.br=br}
     if(/Boat ?Club|Barge Club|Rowing Association|Boathouse Row/i.test(name))it.group='Boathouse Row'}
   prog(.72);await tick();
   for(const ch of w.chunks){if(!ch.gb)continue;const g=ch.gb.geo();ch.gb=null;const m=new T.Mesh(g,BMAT);m.castShadow=m.receiveShadow=true;m.matrixAutoUpdate=false;w.group.add(m);ch.bmesh=m}
@@ -328,6 +337,24 @@ async function build(w,d,prog){
   for(const p of d.parks){let r=dec(p[1]);if(r.length<6)continue;if(area(r)>0)r=rev(r);const holes=p.slice(2).map(dec).filter(x=>x.length>=6).map(x=>area(x)<0?rev(x):x);
     cap(pk,r,holes,.18,pkc,0,0);w.parks.push({name:p[0]>=0?N[p[0]]:'',r,c:cen(r),A:-area(r)})}
   gm(pk,PKM,'parks');
+  // ---- open blocks (Independence Mall, plazas, empty lots): a lawn inside the sidewalk, with trees ----
+  {const lw=new GB(),lwc=lc('#ffffff');let nl=0,nt=0;const R2=RNG(4242);
+    for(const ch of w.chunks)for(const r of ch.curbs){const Ab=-area(r);if(Ab<1800||Ab>2.5e5)continue;
+      let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<r.length;i+=2){x0=Math.min(x0,r[i]);x1=Math.max(x1,r[i]);z0=Math.min(z0,r[i+1]);z1=Math.max(z1,r[i+1])}
+      const near=[];let cov=0;
+      for(let gx=Math.floor(x0/CELL)-1;gx<=Math.floor(x1/CELL)+1;gx++)for(let gz=Math.floor(z0/CELL)-1;gz<=Math.floor(z1/CELL)+1;gz++){const a=bfp.get((gx+600)*4096+(gz+600));if(!a)continue;
+        for(let i=0;i<a.length;i+=3){near.push(a[i],a[i+1],a[i+2]);if(inside(a[i],a[i+1],r))cov+=a[i+2]}}
+      cov/=Ab;if(cov>.42)continue;
+      const c=cen(r);if(w.parks.some(p=>inside(c.x,c.z,p.r)))continue;
+      const k=Math.max(.55,1-6/Math.sqrt(Ab/Math.PI)),inr=scaleRing(r,c,k);let ok=true;for(let i=0;i<inr.length;i+=2)if(!inside(inr[i],inr[i+1],r)){ok=false;break}
+      if(!ok)continue;cap(lw,inr,[],.175,lwc,0,0);nl++;
+      const clear=(x,z,m)=>{for(let i=0;i<near.length;i+=3){const rr=Math.sqrt(near[i+2]/Math.PI)*1.15+m;if((x-near[i])**2+(z-near[i+1])**2<rr*rr)return false}return true};
+      const want=Math.min(70,Math.round(Ab*(1-cov*1.8)/420));let tries=0,got=0;
+      while(got<want&&tries++<want*6){const x=x0+R2()*(x1-x0),z=z0+R2()*(z1-z0);if(!inside(x,z,inr)||!clear(x,z,4))continue;
+        if(R2()<.3&&Math.abs(((x-c.x)*Math.cos(GA)-(z-c.z)*Math.sin(GA)))<4)continue;  // leave a path through the middle
+        chunkAt(x,z).trees.push(x,z,14+(R2()*26|0));got++;nt++}}
+    if(nl){const g=lw.geo();g.deleteAttribute('bk');const m=new T.Mesh(g,PKM);m.receiveShadow=true;m.name='lawns';m.matrixAutoUpdate=false;w.group.add(m)}
+    console.log('lawns',nl,'extra trees',nt)}
   const wt=new GB(),wc=lc('#ffffff');for(const p of d.water){let r=dec(p[1]);if(r.length<6)continue;if(area(r)>0)r=rev(r);const holes=p.slice(2).map(dec).filter(x=>x.length>=6).map(x=>area(x)<0?rev(x):x);cap(wt,r,holes,.2,wc,0,0)}
   {const g=wt.geo();g.deleteAttribute('color');g.deleteAttribute('bk');const m=new T.Mesh(g,WTM);m.receiveShadow=true;m.matrixAutoUpdate=false;w.group.add(m)}
   prog(.82);await tick();
@@ -679,6 +706,8 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
     if(R<45){const pr=120+R*10;for(const ch of w.chunks){if(ch.pop||!ch.curbs.length)continue;if(Math.abs(ch.cx-hole.x)<pr+CH/2&&Math.abs(ch.cz-hole.z)<pr+CH/2){populate(w,ch);break}}}
     movers(w,dt,hole,state==='tour'?3:R);
     if(state!=='play')return;
+    blockHole(w,hole,R);
+    if((mtT-=dt)<=0){mtT=.15;mt=needTilt(w,hole,R)}
     // swallow what fits
     const r=R,x0=Math.floor((hole.x-r)/CELL),x1=Math.floor((hole.x+r)/CELL),z0=Math.floor((hole.z-r)/CELL),z1=Math.floor((hole.z+r)/CELL);let n=0;
     for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
@@ -691,7 +720,27 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
     const p={id:-1,name,s,h:20,m:{position:new T.Vector3(x,0,z)},fall:0,proxy:1};w.proxies[name]=p;return p},
   remoteObj(id){const w=W;if(!w)return null;if(id>=1e6&&id<2e6){const it=w.items[id-1e6];if(!it||it.eaten)return null;return makeFall(w,it,null)}if(id>=2e6&&id<3e6)w.pre.add(id);return null},
   landmarks(){return W?W.lm:[]},
+  minTilt(){return E&&E.state==='play'?mt:0},
   setNight(k){U.night.value=k},
   curMap(){return W?W.key:'cc'}};
+// how steeply the camera must look down to see the hole over the buildings on the camera's side
+let mt=0,mtT=0;
+function needTilt(w,hole,R){const cp=E.camera.position,vx=cp.x-hole.x,vz=cp.z-hole.z,vl=Math.hypot(vx,vz)||1,ux=vx/vl,uz=vz/vl,reach=Math.min(vl+40,260);let best=0;
+  const g0x=Math.floor(hole.x/CELL),g0z=Math.floor(hole.z/CELL),gr=Math.ceil(reach/CELL)+2;
+  for(let gx=g0x-gr;gx<=g0x+gr;gx++)for(let gz=g0z-gr;gz<=g0z+gr;gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
+    for(const idx of a){const it=w.items[idx];if(!it.ring||it.eaten||it.h<Math.max(R*1.2+6,12))continue;const dx=it.x-hole.x,dz=it.z-hole.z,al=dx*ux+dz*uz;if(al<-it.br||al>reach+it.br)continue;
+      const lat=Math.abs(dx*uz-dz*ux);if(lat>it.br*.8+R+3)continue;const near=Math.max(R+2,al-it.br*.75);const ang=Math.atan2(it.h-R*.3,near);if(ang>best)best=ang}}
+  return Math.min(1.2,best*.88)}
+// buildings too big to swallow are solid: the hole slides along their walls instead of opening up inside them
+function blockHole(w,hole,R){const m=Math.max(.6,R*.38),g0x=Math.floor(hole.x/CELL),g0z=Math.floor(hole.z/CELL);
+  for(let pass=0;pass<2;pass++)for(let gx=g0x-3;gx<=g0x+3;gx++)for(let gz=g0z-3;gz<=g0z+3;gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
+    for(const idx of a){const it=w.items[idx];if(!it.ring||it.eaten||it.s<R*.92)continue;
+      const dx=hole.x-it.x,dz=hole.z-it.z;if(dx*dx+dz*dz>(it.br+m)*(it.br+m))continue;
+      const r=it.ring,n=r.length/2;let best=1e9,qx=0,qz=0;
+      for(let i=0,j=n-1;i<n;j=i++){const ax=r[j*2],az=r[j*2+1],bx=r[i*2],bz=r[i*2+1],ex=bx-ax,ez=bz-az,L=ex*ex+ez*ez||1;
+        let t=((hole.x-ax)*ex+(hole.z-az)*ez)/L;t=t<0?0:t>1?1:t;const px=ax+ex*t,pz=az+ez*t,d=(hole.x-px)**2+(hole.z-pz)**2;if(d<best){best=d;qx=px;qz=pz}}
+      const ins=inside(hole.x,hole.z,r),d=Math.sqrt(best);if(!ins&&d>=m)continue;
+      let nx=hole.x-qx,nz=hole.z-qz,nl=Math.hypot(nx,nz);if(nl<1e-6){nx=dx;nz=dz;nl=Math.hypot(nx,nz)||1}nx/=nl;nz/=nl;if(ins){nx=-nx;nz=-nz}
+      hole.x=qx+nx*m;hole.z=qz+nz*m}}}
 STG.philly=REAL;REAL.fallback=OLD;
 })();
