@@ -106,16 +106,15 @@ function patch(m,o){m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,E.gu,U);
       float rough=roughness,met=metalness;vec3 emi=vec3(0.);
       ${o.hole!==false?`{float d=distance(vWP.xz,hp);if(d<hr&&vWP.y<.6)discard;if(hr2>0.&&distance(vWP.xz,hp2)<hr2&&vWP.y<.6)discard;}`:''}
       bool cap=false;
-      ${o.see?`{bool inC=false;if(seeH.w>.5){vec2 C2=cameraPosition.xz,D=seeH.xy-C2;float L2=max(dot(D,D),1.),t=dot(vWP.xz-C2,D)/L2;
-        if(t>-.05&&t<1.04){float side=length(vWP.xz-C2-D*max(t,0.)),w=max(seeH.z*1.15+2.5,sqrt(L2)*.035)*(.6+.4*clamp(1.-t,0.,1.)+.25*smoothstep(.9,1.04,t));
-          float ys=mix(cameraPosition.y,seeH.z*.25,clamp(t,0.,1.))-1.5,ex=max(0.,side-w),yc=ys+ex*2.2+ex*ex*.12;
-          if(ex<30.){inC=true;if(vWP.y>yc)discard;}}}
-        ${o.cap?`if(!gl_FrontFacing){if(inC)cap=true;else discard;}`:''}}`:''}
+      ${o.see?`{bool inC=false;if(seeH.w>.5){vec3 H=vec3(seeH.x,min(seeH.z*.3,6.),seeH.y),V=H-cameraPosition;float t=dot(vWP-cameraPosition,V)/dot(V,V);
+        float rad=max(seeH.z*1.25+3.,length(V)*.09)*smoothstep(0.,.5,t)+.5,dd=length(vWP-cameraPosition-V*t);inC=t>0.&&t<.985&&dd<rad;}
+        ${o.ghost?'if(!inC)discard;':'if(inC)discard;'}}`:''}
       vec3 col=${o.vc?'vColor':'diffuse'};vec3 base=col;
       if(!cap){
       ${o.code||''}
       }else{col=vec3(0.);rough=1.;met=0.;emi=(base*.16+vec3(.025,.026,.03))*(1.-night*.6);}
       ${o.hole!==false?`{float d=distance(vWP.xz,hp);col*=mix(.3,1.,smoothstep(hr,hr*1.16+.5,d));if(hr2>0.)col*=mix(.3,1.,smoothstep(hr2,hr2*1.16+.5,distance(vWP.xz,hp2)));}`:''}
+      ${o.ghost?'col=mix(col,vec3(.78,.88,1.),.4);':''}
       vec4 diffuseColor=vec4(col,opacity);`)
     .replace('#include <color_fragment>',o.vc?'':'#include <color_fragment>')
     .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=rough;')
@@ -135,19 +134,22 @@ const BCODE=`
     else if(k<2.5){win=step(.17,f.y)*step(.045,f.x);col=col*.9;}
     else win=step(.3,f.x)*step(f.x,.7)*step(.18,f.y)*step(f.y,.8);
     win*=step(.6,y);
-    {vec2 fw=fwidth(g);float fa=clamp(1.6-max(fw.x,fw.y)*2.2,0.,1.);win=mix(.32,win,fa);}
+    vec2 fw=fwidth(g);float fa=clamp(1.6-max(fw.x,fw.y)*2.2,0.,1.);win=mix(.32,win,fa);
     float h1=hs(id+vec2(vr*.91,vr*.37));
-    vec3 gl=k>1.5&&k<2.5?mix(col*.55,col*1.08,h1*.55+.2*fb(vWP.xz*.02+y*.01)):L(mix(vec3(.12,.15,.18),vec3(.32,.36,.42),h1));
+    vec3 gl=k>1.5&&k<2.5?mix(col*.55,col*1.08,h1*.55+.2*fb(vWP.xz*.02+y*.01)):L(mix(vec3(.12,.15,.18),vec3(.32,.36,.42),mix(.45,h1,fa)));
     col=mix(col*(.9+.1*vn(vec2(u*.7,y*1.3))),gl,win);
     rough=mix(.86,.1,win);met=mix(0.,.75,win);
     emi=vec3(1.,.8,.5)*win*step(.55,hs(id*1.31+vr))*night*1.2;}
   col*=.66+.34*smoothstep(0.,7.,y);`;
-let BMAT,BMATF,SWM,PKM,WTM,MKM,TRM,TRMF,LTM,FLM,mats=false;
+let GHOST,BMAT,BMATF,SWM,PKM,WTM,MKM,TRM,TRMF,LTM,FLM,mats=false;
 function makeMats(){if(mats)return;mats=true;
   U.seeH.value=new T.Vector4(0,0,1,0);
-  const bm=(see,key)=>patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.86,metalness:0,envMapIntensity:1.1,side:see?T.DoubleSide:T.FrontSide,shadowSide:T.BackSide}),
-    {key,see,cap:see,vc:true,vdecl:'attribute vec2 bk;varying vec2 vBK;',vbody:'vBK=bk;',fdecl:'varying vec2 vBK;',code:BCODE,hole:false});
+  const bm=(fade,key)=>patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.86,metalness:0,envMapIntensity:1.1}),
+    {key,vc:true,vdecl:'attribute vec2 bk;attribute float fd;varying vec2 vBK;varying float vFD;',vbody:'vBK=bk;vFD=fd;',fdecl:'varying vec2 vBK;varying float vFD;',
+     code:(fade?'if(vFD>.5)discard;':'')+BCODE,hole:false});
   BMAT=bm(true,'bld');BMATF=bm(false,'bldf');
+  GHOST=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.3,metalness:0,transparent:true,opacity:.24,depthWrite:false}),
+    {key:'ghost',ghost:true,vc:true,vdecl:'attribute vec2 bk;attribute float fd;varying vec2 vBK;varying float vFD;',vbody:'vBK=bk;vFD=fd;',fdecl:'varying vec2 vBK;varying float vFD;',code:'if(vFD<.5)discard;'+BCODE,hole:false});
   SWM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.92,metalness:0}),{key:'sw',vc:true,code:`
     vec2 r=grd(vWP.xz);vec2 g=fract(r/1.55);float j=min(min(g.x,1.-g.x),min(g.y,1.-g.y));
     float aa=clamp(1.-length(fwidth(r))*3.,0.,1.),ab=clamp(1.-length(fwidth(r))*14.,0.,1.);
@@ -167,10 +169,32 @@ function makeMats(){if(mats)return;mats=true;
   MKM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.7,metalness:0,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
     {key:'mk',vc:true,vdecl:'attribute vec2 md;varying vec2 vMD;',vbody:'vMD=md;',fdecl:'varying vec2 vMD;',code:`
     if(vMD.y>0.&&fract(vMD.x/vMD.y)>.5)discard;col*=.8+.25*vn(vWP.xz*2.3);`});
-  TRM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9,metalness:0,side:T.DoubleSide,shadowSide:T.BackSide}),{key:'tr',see:true,cap:true,vc:true,hole:false,code:'col*=.9+.2*vn(vWP.xz*.5+vWP.y);'});
+  TRM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9,metalness:0}),{key:'tr',vc:true,hole:false,code:'col*=.9+.2*vn(vWP.xz*.5+vWP.y);'});
   TRMF=new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9});
   LTM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.5,metalness:.3}),{key:'lt',vc:true,hole:false,code:'if(vWP.y>3.8&&col.r>.6)emi=vec3(1.,.85,.6)*night*1.6;'});}
 
+// a faint glass copy of a building mesh: draws only the parts cut away between the camera and the hole
+const GHOSTS=[];let fdT=0;
+// buildings between the camera and the hole turn to glass, whole, instead of being cut open
+let FM,FQ,FV,FS,FY;
+function setFade(w,it,on){if(it.t===1){if(!FM){FM=new T.Matrix4();FQ=new T.Quaternion();FV=new T.Vector3();FS=new T.Vector3();FY=new T.Vector3(0,1,0)}if(it.eaten&&!on)return;FQ.setFromAxisAngle(FY,it.ry);const k=on?0:1;FM.compose(FV.set(it.x,0,it.z),FQ,FS.set(it.sx*k+1e-4,it.sy*k+1e-4,it.sx*k+1e-4));
+    it.mesh.setMatrixAt(it.ii,FM);it.mesh.instanceMatrix.needsUpdate=true;return}
+  const ch=w.chunks[it.ch];if(!ch||!ch.bmesh)return;const a=ch.bmesh.geometry.attributes.fd;if(!a)return;a.array.fill(on?255:0,it.v0,it.v0+it.vn);a.needsUpdate=true;
+  ch.nfd=(ch.nfd||0)+(on?1:-1);ch.ghost.visible=ch.nfd>0}
+function inTheWay(w,hole,R,state){const now=new Set();
+  if(state==='play'||state==='menu'){const cp=E.camera.position,dx=cp.x-hole.x,dz=cp.z-hole.z,L=Math.hypot(dx,dz)||1,ux=dx/L,uz=dz/L,y0=Math.min(R*.3,4),pad=R*.85+1;
+    const x0=Math.min(hole.x,cp.x)-90,x1=Math.max(hole.x,cp.x)+90,z0=Math.min(hole.z,cp.z)-90,z1=Math.max(hole.z,cp.z)+90;
+    for(let gx=Math.floor(x0/CELL);gx<=Math.floor(x1/CELL);gx++)for(let gz=Math.floor(z0/CELL);gz<=Math.floor(z1/CELL);gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
+      for(const idx of a){const it=w.items[idx];if(it.eaten||!(it.ring||it.t===1))continue;if(it.t===1&&!it.br)it.br=(it.s-.2)/.62;const ex=it.x-hole.x,ez=it.z-hole.z,al=ex*ux+ez*uz,lat=Math.abs(ex*uz-ez*ux);
+        if(lat>it.br+pad||al<-it.br-pad||al>L+it.br)continue;
+        const sA=Math.max(0,al-it.br-pad),sB=Math.min(L,al+it.br+pad);let hit=false;
+        for(let sd=sA;sd<=sB&&!hit;sd+=2){const yl=y0+(cp.y-y0)*(sd/L);if(it.h<yl)continue;const px=hole.x+ux*sd,pz=hole.z+uz*sd;
+          if(it.t===1?Math.hypot(px-it.x,pz-it.z)<it.br+(sd<R*2?pad:.5):inside(px,pz,it.ring)||ringDist(px,pz,it.ring)<(sd<R*2?pad:1.2))hit=true}
+        if(hit)now.add(idx)}}}
+  const was=w.faded||(w.faded=new Set());for(const idx of was)if(!now.has(idx))setFade(w,w.items[idx],false);for(const idx of now)if(!was.has(idx))setFade(w,w.items[idx],true);w.faded=now}
+function ringDist(x,z,r){const n=r.length/2;let b=1e9;for(let i=0,j=n-1;i<n;j=i++){const ax=r[j*2],az=r[j*2+1],ex=r[i*2]-ax,ez=r[i*2+1]-az,L=ex*ex+ez*ez||1;let t=((x-ax)*ex+(z-az)*ez)/L;t=t<0?0:t>1?1:t;
+  const d=(x-ax-ex*t)**2+(z-az-ez*t)**2;if(d<b)b=d}return Math.sqrt(b)}
+function ghostOf(m,cx,cz){const g=new T.Mesh(m.geometry,GHOST);g.renderOrder=5;g.matrixAutoUpdate=false;g.castShadow=g.receiveShadow=false;g.visible=false;m.add(g);GHOSTS.push({g,m,cx,cz});return g}
 // ---------- instanced street trees and lights ----------
 let TREEG=null,LIGHTG=null,ACORNG=null;
 function vcGeo(parts){const geos=[];for(const [g,c] of parts){const q=g.index?g:g;const col=lc(c),n=q.attributes.position.count,a=new Float32Array(n*3);
@@ -263,7 +287,7 @@ function flagAtlas(){if(FLAGTEX)return;const keys=Object.keys(FL),cols=10,W=120,
       else if(t==='dots'){x.fillStyle=op[1];for(let a=0;a<5;a++)for(let b=0;b<6;b++){x.beginPath();x.arc(4+b*8+(a%2)*4,4+a*8.5,1.6,0,7);x.fill()}}}
     x.restore()});
   FLAGTEX=new T.CanvasTexture(cv);FLAGTEX.encoding=T.sRGBEncoding;FLAGTEX.anisotropy=4;FLAGTEX.userData={cols,rows:Math.ceil(keys.length/cols)};
-  FLM=patch(new T.MeshStandardMaterial({map:FLAGTEX,side:T.DoubleSide,roughness:.8}),{key:'fl',hole:false,
+  FLM=patch(new T.MeshStandardMaterial({map:FLAGTEX,side:T.DoubleSide,roughness:.8}),{key:'fl',hole:false,vdecl:'uniform float tm;',
     vbody:'transformed.z+=sin(position.x*2.4-tm*5.+position.y)*.16*position.x/2.7;transformed.y-=position.x*position.x*.012;',code:''})}
 function flagMesh(key){const i=FLIDX[key]!=null?FLIDX[key]:FLIDX.US,{cols,rows}=FLAGTEX.userData,u0=(i%cols)/cols,v1=1-Math.floor(i/cols)/rows,du=1/cols,dv=1/rows;
   const g=new T.PlaneGeometry(2.7,1.8,6,2);g.translate(1.35,0,0);const uv=g.attributes.uv;for(let k=0;k<uv.count;k++)uv.setXY(k,u0+uv.getX(k)*du,v1-dv+uv.getY(k)*dv);
@@ -324,7 +348,7 @@ async function build(w,d,prog){
     {let br=0;for(let i=0;i<outer.length;i+=2)br=Math.max(br,Math.hypot(outer[i]-c.x,outer[i+1]-c.z));it.ring=outer;it.br=br}
     if(/Boat ?Club|Barge Club|Rowing Association|Boathouse Row/i.test(name))it.group='Boathouse Row'}
   prog(.72);await tick();
-  for(const ch of w.chunks){if(!ch.gb)continue;const g=ch.gb.geo();ch.gb=null;const m=new T.Mesh(g,BMAT);m.castShadow=m.receiveShadow=true;m.matrixAutoUpdate=false;w.group.add(m);ch.bmesh=m}
+  for(const ch of w.chunks){if(!ch.gb)continue;const g=ch.gb.geo();ch.gb=null;{const a=new T.BufferAttribute(new Uint8Array(g.attributes.position.count),1,true);a.usage=T.DynamicDrawUsage;g.setAttribute('fd',a)}const m=new T.Mesh(g,BMAT);m.castShadow=m.receiveShadow=true;m.matrixAutoUpdate=false;w.group.add(m);ch.bmesh=m;ch.ghost=ghostOf(m,ch.cx,ch.cz)}
   console.log('buildings',d.b.length,(performance.now()-t0|0)+'ms');
 
   // ---- ground: blocks (sidewalks), parks, rivers, street paint, street mask ----
@@ -698,6 +722,7 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
     const st=L&&L.start?L.start:this.startAt;api.start.x=st.x;api.start.z=st.z},
   update(dt){const w=W;if(!w)return;const hole=E.hole,R=E.R,state=E.state;
     U.seeH.value.set(hole.x,hole.z,R,state==='tour'?0:1);
+    if((fdT-=dt)<=0){fdT=.1;inTheWay(w,hole,R,state)}
     // chunk visibility
     const far=E.fogFar+CH,tf=Math.min(far,LOW?650:1000),lf=Math.min(far,LOW?380:600);const cx=E.camera.position.x,cz=E.camera.position.z,fx=(hole.x+cx)/2,fz=(hole.z+cz)/2;
     for(const ch of w.chunks){const d=Math.hypot(ch.cx-fx,ch.cz-fz);if(ch.bmesh)ch.bmesh.visible=d<far;if(ch.tmesh)ch.tmesh.visible=d<tf;if(ch.lmesh)for(const m of ch.lmesh)m.visible=d<lf}
@@ -707,7 +732,6 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
     movers(w,dt,hole,state==='tour'?3:R);
     if(state!=='play')return;
     blockHole(w,hole,R);
-    if((mtT-=dt)<=0){mtT=.15;mt=needTilt(w,hole,R)}
     // swallow what fits
     const r=R,x0=Math.floor((hole.x-r)/CELL),x1=Math.floor((hole.x+r)/CELL),z0=Math.floor((hole.z-r)/CELL),z1=Math.floor((hole.z+r)/CELL);let n=0;
     for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
@@ -720,7 +744,7 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
     const p={id:-1,name,s,h:20,m:{position:new T.Vector3(x,0,z)},fall:0,proxy:1};w.proxies[name]=p;return p},
   remoteObj(id){const w=W;if(!w)return null;if(id>=1e6&&id<2e6){const it=w.items[id-1e6];if(!it||it.eaten)return null;return makeFall(w,it,null)}if(id>=2e6&&id<3e6)w.pre.add(id);return null},
   landmarks(){return W?W.lm:[]},
-  minTilt(){return E&&E.state==='play'?mt:0},
+  minTilt(){return 0},
   setNight(k){U.night.value=k},
   curMap(){return W?W.key:'cc'}};
 // how steeply the camera must look down to see the hole over the buildings on the camera's side
