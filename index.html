@@ -153,7 +153,7 @@ body.touring #hud .chip:not(#stageChip){display:none}
         <button type="button" data-m="side" aria-pressed="false">Side by side<small>Same map, your own copy</small></button>
       </div>
       <div class="opts" aria-label="Game settings (the host's are used)">
-        <label>Time<select id="sTime"><option value="180">3 minutes</option><option value="300" selected>5 minutes</option><option value="600">10 minutes</option><option value="0">No limit</option></select></label>
+        <label>Time<select id="sTime" autocomplete="off"><option value="-1" selected>Landmark's time</option><option value="180">3 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option><option value="0">No limit</option></select></label>
         <label>Landmark<select id="sStart" autocomplete="off"></select></label>
         <label>Speed<select id="sSpeed"><option value="1">Normal</option><option value="1.35">Turbo</option></select></label>
         <label>Catch-up boost<select id="sCatch" aria-describedby="catchHelp"><option value="1">On</option><option value="0">Off</option></select></label>
@@ -815,18 +815,18 @@ function mpJoin(){if(typeof WebSocket==='undefined'){mpStatus('2 players needs t
     c=>{const say=()=>{if(MP.conn||c.closed||MP.role!=='guest')return;c.pub(out,{t:'hello'});if(++tries<40)setTimeout(say,700)};say()},
     ()=>{if(++downs>=BROKERS.length&&!MP.conn)mpStatus('Could not reach the internet relay. Check your connection and try again.')}));
   MP.jt=setTimeout(()=>{if(!MP.conn)mpStatus('No game with that code yet. Check the code, and that the host phone is still on the waiting screen.')},12000)}
-const APP_V=13;
+const APP_V=14;
 // which landmark 2 players starts on: the one after the last you beat together (else the Liberty Bell)
 const mpNextIdx=()=>{let i=0;try{i=+localStorage.getItem('sinkhole-mp-next')||0}catch(e){}return i>=0&&i<LEVELS().length?i:0};
 const mpSetNext=i=>{try{localStorage.setItem('sinkhole-mp-next',String(i))}catch(e){}};
 function mpAdvance(){const nx=LEVELS()[lvlIdx+1];if(won&&nx&&MP.cfg&&MP.cfg.start>=0){MP.cfg.start=lvlIdx+1;MP.cfg.sid=nx.id;mpSetNext(lvlIdx+1)}}
 function mpStart(){MP.seed=newSeed();mpSend({t:'start',seed:MP.seed,mode:MP.mode,cfg:MP.cfg,v:APP_V});mpBegin(MP.seed)}
-function mpBegin(sd){TL=MP.cfg.time||RUSH;spMul=MP.cfg.speed;MP.on=true;MP.ate=[];MP.cool=0;peer.seen=false;peer.done=false;peer.sc=0;$('#mpMenu').classList.add('hidden');
+function mpBegin(sd){{const L=LEVELS()[MP.cfg.start];TL=MP.cfg.time===-1?(L&&L.time||RUSH):MP.cfg.time||RUSH}spMul=MP.cfg.speed;MP.on=true;MP.ate=[];MP.cool=0;peer.seen=false;peer.done=false;peer.sc=0;$('#mpMenu').classList.add('hidden');
   $('#pChip').classList.remove('hidden');play(MP.cfg.time?'rush':'free',sd,MP.cfg.start);
-  toast({race:'Race! Grow faster. A much bigger hole can swallow the other',coop:'Team up! You both grow from what either of you eats',side:'Side by side: same map, who gets further?'}[MP.mode]+(LEVELS()[MP.cfg.start]?'. Goal: '+theG(LEVELS()[MP.cfg.start].goal):''),3600)}
+  toast({race:'Race! Grow faster. A much bigger hole can swallow the other',coop:'Team up! You both grow from what either of you eats',side:'Side by side: same map, who gets further?'}[MP.mode].replace(/[.!?]$/,'')+(LEVELS()[MP.cfg.start]?'. Goal: '+theG(LEVELS()[MP.cfg.start].goal)+'!':''),3600)}
 function mpRecv(m){if(!m||typeof m!=='object')return;
   if(m.t==='start'&&MP.role==='guest'){MP.mode=['race','coop','side'].includes(m.mode)?m.mode:'race';const c=m.cfg||{};
-    MP.cfg={time:[0,180,240,300,600].includes(+c.time)?+c.time:300,start:(()=>{const j=typeof c.sid==='string'&&c.sid?LEVELS().findIndex(L=>L.id===c.sid):-2;return j>=0?j:c.sid===''?-1:Math.max(-1,Math.min(LEVELS().length-1,c.start|0))})(),sid:c.sid,speed:+c.speed===1.35?1.35:1,eat:c.eat!==false,catchup:c.catchup!==false};mpBegin(m.seed>>>0||1);if(MP.cfg.start>=0)mpSetNext(MP.cfg.start);if(m.v!==APP_V)setTimeout(()=>toast('Your two phones have different versions of the game. Close the app fully on both phones and reopen it.',6000),3800);return}
+    MP.cfg={time:[-1,0,180,240,300,600].includes(+c.time)?+c.time:-1,start:(()=>{const j=typeof c.sid==='string'&&c.sid?LEVELS().findIndex(L=>L.id===c.sid):-2;return j>=0?j:c.sid===''?-1:Math.max(-1,Math.min(LEVELS().length-1,c.start|0))})(),sid:c.sid,speed:+c.speed===1.35?1.35:1,eat:c.eat!==false,catchup:c.catchup!==false};mpBegin(m.seed>>>0||1);if(MP.cfg.start>=0)mpSetNext(MP.cfg.start);if(m.v!==APP_V)setTimeout(()=>toast('Your two phones have different versions of the game. Close the app fully on both phones and reopen it.',6000),3800);return}
   if(m.t==='again'&&MP.role==='host'&&MP.conn){if(state==='over'){if(m.next)mpAdvance();mpStart()}else toast('Your partner wants a rematch: finish this run first');return}
   if(m.t==='s'){peer.tx=+m.x||0;peer.tz=+m.z||0;peer.tR=+m.R||1;peer.lvl=m.lv|0;peer.sc=m.sc|0;
     if(!peer.seen||m.st!==peer.st){peer.x=peer.tx;peer.z=peer.tz;peer.R=peer.tR}peer.st=m.st|0;peer.seen=true;
@@ -839,7 +839,8 @@ function mpRecv(m){if(!m||typeof m!=='object')return;
   if(m.t==='gotcha'&&MP.mode==='race'&&state==='play'){MP.cool=T+4;area=Math.max(R0*R0,area*.55);curLvl=levelOf(area);Rt=LR(curLvl);R=Math.min(R,Rt);
     {const a=Math.random()*6.283,d=25+Math.random()*30;hole.x=Math.max(WMIN+20,Math.min(WMAX-20,start.x+Math.cos(a)*d));hole.z=Math.max(WMIN+20,Math.min(WMAX-20,start.z+Math.sin(a)*d))}toast('You got swallowed! You shrank and landed somewhere new',3000);chime([392,330,262]);return}
   if(m.t==='goal'&&state==='play'&&!won){if(MP.mode==='side')toast('Your partner swallowed '+theG(goal||'landmark')+'!',3000);else levelWin(MP.mode==='coop'?'team':'them');return}
-  if(m.t==='end'){peer.done=true;peer.sc=m.sc|0;if(MP.mode!=='side'&&state==='play')finish(true);else if(state==='over')showVs()}}
+  if(m.t==='bye'){const pl=state==='play';mpClose();if(pl)toast('Your partner left. Keep playing solo!',3500);else{toast('Your partner left the game',3000);if(state==='over')$('#againRush').textContent=againLbl()}return}
+  if(m.t==='end'){peer.done=true;peer.sc=m.sc|0;if(MP.mode!=='side'&&state==='play')finish(true,m.why==='time'?'time':'partner');else if(state==='over')showVs()}}
 function mpStep(dt){
   const here=peerHere();
   if(here){const k=Math.min(1,dt*10);peer.x+=(peer.tx-peer.x)*k;peer.z+=(peer.tz-peer.z)*k;peer.R+=(peer.tR-peer.R)*k;
@@ -863,7 +864,7 @@ document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{mpSel=b.datas
 $('#play2').onclick=()=>{$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#mpMenu').classList.remove('hidden');$('#mpPick').classList.remove('hidden');$('#mpWait').classList.add('hidden');mpStatus('');const ss=$('#sStart');if(ss.options.length)ss.value=String(mpNextIdx())};
 $('#mpHost').onclick=()=>{MP.mode=mpSel;{const si=+$('#sStart').value;if(si>=0)mpSetNext(si);MP.cfg={time:+$('#sTime').value,start:si,sid:(LEVELS()[si]||{}).id||'',speed:+$('#sSpeed').value,eat:$('#sEat').checked,catchup:$('#sCatch').value==='1'}};mpHost()};
 $('#mpJoin').onclick=mpJoin;$('#mpCode').addEventListener('keydown',e=>{if(e.key==='Enter')mpJoin()});
-$('#mpBack').onclick=()=>{mpClose();$('#mpMenu').classList.add('hidden');$('#menu').classList.remove('hidden');state==='over'&&(state='menu')};
+$('#mpBack').onclick=()=>{if(MP.conn)mpSend({t:'bye'});mpClose();$('#mpMenu').classList.add('hidden');$('#menu').classList.remove('hidden');state==='over'&&(state='menu')};
 
 // ---------- flow ----------
 const LEVELS=()=>stageDef(0).levels||[];
@@ -879,7 +880,7 @@ function play(m,sd,lv=-1){
   reset(sd,0);if(L&&L.size>1){curLvl=L.size;Rt=R=LR(L.size);area=R*R;unl=0;while(unl<unlocks.length&&R*.92>unlocks[unl].s)unl++}
   if(L&&L.time&&!MP.on){mode='rush';timeLeft=L.time}
   goal=L?L.goal:null;goalObj=goal?objs.find(o=>o.name===goal)||(stageDef(0).findGoal&&stageDef(0).findGoal(goal))||null:null;goalNeed=goalObj?needSize(goalObj.s):1;won=false;yaw=yawT=0;
-  state='play';$('#mpMenu').classList.add('hidden');$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#endBtn').classList.toggle('hidden',m!=='free'||!!goalObj);
+  state='play';$('#mpMenu').classList.add('hidden');$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#endBtn').classList.remove('hidden');$('#endBtn').textContent=goalObj||mode==='rush'?'Quit':'End run';
   $('#goalChip').classList.toggle('hidden',!goalObj);
   toast(goalObj?'Grow to size '+goalNeed+' and swallow '+theG(goal)+(mode==='rush'&&L?' before the clock runs out!':'!'):'Free roam: explore Philly and eat everything',3600);canvas.focus()}
 function goalHud(){if(!goalObj)return;if(goalObj.fall||won){$('#goalChip').classList.add('hidden');return}
@@ -889,17 +890,20 @@ function goalHud(){if(!goalObj)return;if(goalObj.fall||won){$('#goalChip').class
 function endCard(title,timeTxt,bestTxt){state='over';joy=null;stick.style.display='none';$('#endBtn').classList.add('hidden');$('#goalChip').classList.add('hidden');
   $('#endTitle').textContent=title;$('#eScore').textContent=score.toLocaleString();$('#eStage').textContent=timeTxt;$('#eSize').textContent=curLvl;$('#eBest').textContent=bestTxt;
   if(MP.on||peer.seen)showVs();else $('#eVs').classList.add('hidden');
-  const nx=LEVELS()[lvlIdx+1];$('#againRush').textContent=MP.conn?(won&&nx&&lvlIdx>=0?'Next together: '+nx.name:'Play again together'):lastFail?'Try again':lvlIdx<0?'Play again':nx?'Next: '+nx.name:'Play again';
+  $('#againRush').textContent=againLbl();
   $('#againFree').classList.toggle('hidden',!!MP.conn);$('#end').classList.remove('hidden')}
+function againLbl(){const nx=LEVELS()[lvlIdx+1];return MP.conn?(won&&nx&&lvlIdx>=0?'Next together: '+nx.name:'Play again together'):lastFail?'Try again':lvlIdx>=0&&won&&nx?'Next: '+nx.name:'Play again'}
 function levelWin(who){if(won)return;won=true;const L=LEVELS()[lvlIdx];let bt='–';if(MP.on&&L&&LEVELS()[lvlIdx+1])mpSetNext(lvlIdx+1);
   if(L&&who==='me'){const prev=lvBest[L.id];if(!prev||elapsed<prev){lvBest[L.id]=Math.round(elapsed);try{localStorage.setItem('sinkhole-levels',JSON.stringify(lvBest))}catch(e){}}}
   if(L&&lvBest[L.id])bt=fmt(lvBest[L.id]);chime([523,659,784,1047,1319,1568]);
   const t=who==='me'?(MP.on&&MP.mode==='coop'?'Team win! You swallowed '+theG(goal)+'!':'You swallowed '+theG(goal)+'!'):who==='team'?'Team win! Your partner swallowed '+theG(goal)+'!':'Your partner swallowed '+theG(goal)+' first!';
   setTimeout(()=>endCard(t,fmt(elapsed),bt),900)}
-function finish(remote){if(state==='over')return;if(MP.on&&!remote)mpSend({t:'end',sc:score});const L=LEVELS()[lvlIdx];
-  lastFail=!!(L&&!won&&mode==='rush'&&!MP.on);
-  endCard(lastFail?'Out of time! '+theG(goal,1)+' is still standing':mode==='rush'?"Time's up":'Run over',fmt(elapsed),L&&lvBest[L.id]?fmt(lvBest[L.id]):'–')}
-function showMenu(){mpClose();state='menu';endTour();$('#end').classList.add('hidden');$('#mpMenu').classList.add('hidden');$('#goalChip').classList.add('hidden');$('#endBtn').classList.add('hidden');$('#menu').classList.remove('hidden');renderLevels()}
+function finish(remote,why){if(state==='over')return;why=why||(timeLeft<=0&&mode==='rush'?'time':remote?'partner':'quit');
+  if(MP.on&&!remote)mpSend({t:'end',sc:score,why});const L=LEVELS()[lvlIdx];
+  const out=why==='time'&&L&&!won;lastFail=out&&!MP.on;
+  const title=out?'Out of time! '+theG(goal,1)+' is still standing':why==='time'?"Time's up":why==='left'?'Your partner left the game':why==='partner'?'Your partner ended the game':MP.on?'You ended the game':'Run over';
+  endCard(title,fmt(elapsed),L&&lvBest[L.id]?fmt(lvBest[L.id]):'–')}
+function showMenu(){if(MP.conn)mpSend({t:'bye'});mpClose();state='menu';endTour();$('#end').classList.add('hidden');$('#mpMenu').classList.add('hidden');$('#goalChip').classList.add('hidden');$('#endBtn').classList.add('hidden');$('#menu').classList.remove('hidden');renderLevels()}
 function renderLevels(){const box=$('#levels');box.innerHTML='';LEVELS().forEach((L,i)=>{const b=document.createElement('button');b.type='button';b.className='lv';b.setAttribute('role','listitem');
     const nm=document.createElement('b');nm.textContent=(i+1)+'. '+L.name;const bl=document.createElement('span');bl.textContent=L.blurb||'';b.append(nm,bl);
     if(lvBest[L.id]){const t=document.createElement('i');t.textContent='Done! Best '+fmt(lvBest[L.id]);b.append(t)}
@@ -907,8 +911,8 @@ function renderLevels(){const box=$('#levels');box.innerHTML='';LEVELS().forEach
   $('#levels').classList.toggle('hidden',!LEVELS().length);$('.pickh').classList.toggle('hidden',!LEVELS().length);
   const sel=$('#sStart');sel.innerHTML='';LEVELS().forEach((L,i)=>{const o=document.createElement('option');o.value=i;o.textContent=L.name;sel.append(o)});{const o=document.createElement('option');o.value=-1;o.textContent='Free roam';sel.append(o)}}
 $('#playFree').onclick=()=>play('free');
-$('#againRush').onclick=()=>{if(MP.conn){MP.on=false;const nxt=won&&lvlIdx>=0&&!!LEVELS()[lvlIdx+1];if(MP.role==='host'){if(nxt)mpAdvance();mpStart()}else{mpSend({t:'again',next:nxt});toast(nxt?'Asking the host to start the next landmark…':'Asking the host for a rematch…')}}else{const nx=LEVELS()[lvlIdx+1];play('free',0,lastFail?lvlIdx:lvlIdx>=0&&nx?lvlIdx+1:lvlIdx)}};
-$('#againFree').onclick=()=>{$('#end').classList.add('hidden');goalObj=null;goal=null;timeLeft=Math.max(timeLeft,1);$('#goalChip').classList.add('hidden');mode='free';state='play';$('#endBtn').classList.remove('hidden');toast('Keep exploring Philly!')};
+$('#againRush').onclick=()=>{if(MP.conn){MP.on=false;const nxt=won&&lvlIdx>=0&&!!LEVELS()[lvlIdx+1];if(MP.role==='host'){if(nxt)mpAdvance();mpStart()}else{mpSend({t:'again',next:nxt});toast(nxt?'Asking the host to start the next landmark…':'Asking the host for a rematch…')}}else{const nx=LEVELS()[lvlIdx+1];play('free',0,lvlIdx>=0&&won&&nx?lvlIdx+1:lvlIdx)}};
+$('#againFree').onclick=()=>{$('#end').classList.add('hidden');goalObj=null;goal=null;timeLeft=Math.max(timeLeft,1);$('#goalChip').classList.add('hidden');mode='free';state='play';$('#endBtn').classList.remove('hidden');$('#endBtn').textContent='End run';toast('Keep exploring Philly!')};
 $('#toMenu').onclick=showMenu;
 // ---------- sightseeing: fly over the real city ----------
 let tourFly=null,todI=0,tourKey='cc';
@@ -921,11 +925,11 @@ function setTime(i){todI=i;const t=TOD[i],st=stageDef(stageIdx);if(!st.big&&i)re
 function startTour(key){const st=stageDef(0);if(!st.big){toast('Sightseeing needs the real map');return}
   if(!st.ready({map:key})){toast('Loading '+(key==='sports'?'the sports complex':'the map')+'…',6000);st.load({map:key}).then(()=>startTour(key)).catch(()=>toast('Could not load the map',3000));return}
   mpClose();tourKey=key;buildLevel={map:key};startOverride=null;lvlIdx=-1;goalObj=null;goal=null;enterStage(0);
-  state='tour';R=Rt=.01;zf=key==='cc'?9:7;tiltT=.62;tourFly=null;
+  state='tour';R=Rt=.01;zf=key==='cc'?9:7;tiltT=.95;tourFly=null;{const l0=st.landmarks()[0];if(l0){hole.x=l0.x;hole.z=l0.z+(key==='cc'?60:0)}}
   $('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#goalChip').classList.add('hidden');$('#endBtn').classList.add('hidden');
   document.body.classList.add('touring');$('#tourBar').classList.remove('hidden');$('#tourMap').textContent=key==='cc'?'🏟️ Sports complex':'🏙️ Center City';setTime(todI);
   const box=$('#tourChips');box.innerHTML='';for(const l of st.landmarks()){const b=document.createElement('button');b.type='button';b.setAttribute('role','listitem');b.textContent=l.name;
-    b.onclick=()=>{tourFly={x:l.x,z:l.z,zf:Math.max(2.2,l.dist*5)};tiltT=.68};box.append(b)}
+    b.onclick=()=>{tourFly={x:l.x,z:l.z,zf:Math.max(4,l.dist*7)};tiltT=1.0};box.append(b)}
   toast(key==='cc'?'Welcome to Philadelphia! Tap a landmark to fly there':'The South Philly sports complex',3000)}
 function endTour(){wall.visible=ring.visible=true;if(!document.body.classList.contains('touring'))return;document.body.classList.remove('touring');$('#tourBar').classList.add('hidden');$('#labels').innerHTML='';setTime(0)}
 const lblPool=[];
@@ -939,7 +943,7 @@ function tourStep(dt){let ix=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowle
   camUpdate(dt,ch);
   // floating names over the landmarks in view
   const L=stageDef(0).landmarks?stageDef(0).landmarks():[],box=$('#labels');let n=0;
-  for(const l of L){pv.set(l.x,14+l.dist*9,l.z).project(camera);const d=Math.hypot(l.x-cam.x,l.z-cam.z);pv.y=Math.min(pv.y,.82);
+  for(const l of L){pv.set(l.x,5+l.dist*6,l.z).project(camera);const d=Math.hypot(l.x-cam.x,l.z-cam.z);pv.y=Math.min(pv.y,.82);
     if(pv.z<1&&Math.abs(pv.x)<.95&&pv.y>-.6&&d<fogFar*.7){let el=lblPool[n];if(!el){el=document.createElement('div');el.className='lbl';lblPool.push(el)}if(!el.parentNode)box.append(el);
       el.textContent=l.name;el.style.left=(pv.x*.5+.5)*innerWidth+'px';el.style.top=(-pv.y*.5+.5)*innerHeight+'px';el.style.opacity=Math.max(.35,1-d/(fogFar*.7));n++}}
   for(let i=n;i<lblPool.length;i++)lblPool[i].remove()}
