@@ -693,7 +693,7 @@ function eat(o){o.fall=1;o.vy=0;o.ft=0;o.spin=(Math.random()-.5)*4;
   addArea(o.s*o.s*K*Math.min(1,Math.max(.3,o.s/(R*.25))));score+=o.pts;pop(o);plop(o.s);
   if(o===goalObj&&!won){if(MP.on)mpSend({t:'goal'});levelWin('me')}
   if(o.group&&groups[o.group]>0&&--groups[o.group]===0){const b=Math.round(total*.03);score+=b;setTimeout(()=>toast('You swallowed all of '+o.group+'! +'+b.toLocaleString(),3000),500);chime([523,659,784,1047,1319])}}
-function addArea(a){area+=a*GK*(curLvl<3?2:1)*(MP.on&&MP.cfg.catchup&&peer.seen&&MP.mode!=='coop'&&peer.st*END+peer.lvl>stageIdx*END+curLvl+1?1.35:1);const nl=levelOf(area);
+function addArea(a){const sg=stageDef(stageIdx);area+=a*GK*(sg.growK?sg.growK():1)*(curLvl<12?1+(12-curLvl)*.22:1)*(MP.on&&MP.cfg.catchup&&peer.seen&&MP.mode!=='coop'&&peer.st*END+peer.lvl>stageIdx*END+curLvl+1?1.35:1);const nl=levelOf(area);
   if(nl>curLvl){curLvl=Math.min(nl,END);Rt=LR(curLvl);grow=1;chime();
     if(curLvl>=END){toast('Biggest size! Nothing in Philly can stop you now',2600)}else if(!(unl<unlocks.length&&Rt*.92>unlocks[unl].s))toast('Size '+(stageIdx*END+curLvl)+'!')}}
 let warpSeed=0,TL=RUSH,spMul=1,loadMsg=0;
@@ -815,7 +815,7 @@ function mpJoin(){if(typeof WebSocket==='undefined'){mpStatus('2 players needs t
     c=>{const say=()=>{if(MP.conn||c.closed||MP.role!=='guest')return;c.pub(out,{t:'hello'});if(++tries<40)setTimeout(say,700)};say()},
     ()=>{if(++downs>=BROKERS.length&&!MP.conn)mpStatus('Could not reach the internet relay. Check your connection and try again.')}));
   MP.jt=setTimeout(()=>{if(!MP.conn)mpStatus('No game with that code yet. Check the code, and that the host phone is still on the waiting screen.')},12000)}
-const APP_V=15;
+const APP_V=16;
 // which landmark 2 players starts on: the one after the last you beat together (else the Liberty Bell)
 const mpSetNext=()=>{};try{localStorage.removeItem('sinkhole-mp-next')}catch(e){}
 function mpAdvance(){const nx=LEVELS()[lvlIdx+1];if(won&&nx&&MP.cfg&&MP.cfg.start>=0){MP.cfg.start=lvlIdx+1;MP.cfg.sid=nx.id;mpSetNext(lvlIdx+1)}}

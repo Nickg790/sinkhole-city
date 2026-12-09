@@ -743,14 +743,14 @@ function restore(w){
 const LV=[
   {id:'bell',name:'Liberty Bell',goal:'Liberty Bell',at:[39.94810,-75.15010],size:1,time:180,blurb:'Start on Independence Mall and crack the most famous bell in America.'},
   {id:'rocky',name:'Rocky Steps',goal:'Rocky statue',at:[39.96390,-75.17640],size:1,time:210,blurb:'Run up the Parkway like Rocky and swallow the champ at the foot of the Art Museum steps.'},
-  {id:'love',name:'LOVE Park',goal:'LOVE sculpture',at:[39.95330,-75.16850],size:2,time:210,blurb:'From Suburban Station, eat your way to the most famous sign in Philly.'},
-  {id:'boathouse',name:'Boathouse Row',goal:'Boathouse Row',at:[39.96700,-75.18240],size:6,time:300,blurb:'Grow along Kelly Drive and gulp down every boathouse on the Schuylkill.'},
-  {id:'rtm',name:'Reading Terminal Market',goal:'Reading Terminal Market',at:[39.95520,-75.15520],size:10,time:300,blurb:'Eat through Chinatown and swallow the whole market under the old train shed.'},
-  {id:'bfb',name:'Ben Franklin Bridge',goal:'Ben Franklin Bridge',at:[39.95180,-75.14350],size:10,time:300,blurb:'From Old City, grow big enough to swallow the blue tower of the bridge to Jersey.'},
-  {id:'pma',name:'Art Museum',goal:'Philadelphia Museum of Art',at:[39.96150,-75.17300],size:12,time:330,blurb:'Climb the Parkway and swallow the whole Philadelphia Museum of Art.'},
-  {id:'esp',name:'Eastern State',goal:'Eastern State Penitentiary',at:[39.96600,-75.16700],size:13,time:330,blurb:'Break into the castle-like prison of Fairmount, all of it.'},
-  {id:'linc',name:'The Linc',goal:'Lincoln Financial Field',map:'sports',at:[39.90330,-75.17300],size:13,time:360,blurb:'Crash the tailgate in the South Philly lots and swallow the Eagles\' stadium.'},
-  {id:'cityhall',name:'City Hall',goal:'City Hall',at:[39.95405,-75.16590],size:14,time:420,blurb:'From LOVE Park, eat Center City and take down William Penn himself.'}];
+  {id:'love',name:'LOVE Park',goal:'LOVE sculpture',at:[39.95330,-75.16850],size:1,time:240,blurb:'From Suburban Station, eat your way to the most famous sign in Philly.'},
+  {id:'boathouse',name:'Boathouse Row',goal:'Boathouse Row',at:[39.96700,-75.18240],size:1,time:300,blurb:'Grow along Kelly Drive and gulp down every boathouse on the Schuylkill.'},
+  {id:'rtm',name:'Reading Terminal Market',goal:'Reading Terminal Market',at:[39.95520,-75.15520],size:1,time:360,blurb:'Eat through Chinatown and swallow the whole market under the old train shed.'},
+  {id:'bfb',name:'Ben Franklin Bridge',goal:'Ben Franklin Bridge',at:[39.95180,-75.14350],size:1,time:360,blurb:'From Old City, grow big enough to swallow the blue tower of the bridge to Jersey.'},
+  {id:'pma',name:'Art Museum',goal:'Philadelphia Museum of Art',at:[39.96150,-75.17300],size:1,time:420,blurb:'Climb the Parkway and swallow the whole Philadelphia Museum of Art.'},
+  {id:'esp',name:'Eastern State',goal:'Eastern State Penitentiary',at:[39.96600,-75.16700],size:1,time:420,blurb:'Break into the castle-like prison of Fairmount, all of it.'},
+  {id:'linc',name:'The Linc',goal:'Lincoln Financial Field',map:'sports',at:[39.90330,-75.17300],size:1,time:600,blurb:'Crash the tailgate in the South Philly lots and swallow the Eagles\' stadium.'},
+  {id:'cityhall',name:'City Hall',goal:'City Hall',at:[39.95405,-75.16590],size:1,time:540,blurb:'From LOVE Park, eat Center City and take down William Penn himself.'}];
 LV.forEach(L=>{L.start=GEO(L.at[0],L.at[1])});
 
 const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:GEO(39.95262,-75.16505),
@@ -800,7 +800,8 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
   minTilt(){return 0},
   _w(){return W},
   setNight(k){U.night.value=k},
-  curMap(){return W?W.key:'cc'}};
+  curMap(){return W?W.key:'cc'},
+  growK(){return W&&W.key==='sports'?3.2:1}};
 // how steeply the camera must look down to see the hole over the buildings on the camera's side
 let mt=0,mtT=0;
 function needTilt(w,hole,R){const cp=E.camera.position,vx=cp.x-hole.x,vz=cp.z-hole.z,vl=Math.hypot(vx,vz)||1,ux=vx/vl,uz=vz/vl,reach=Math.min(vl+40,260);let best=0;
