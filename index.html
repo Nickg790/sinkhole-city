@@ -799,7 +799,7 @@ function mpLinked(c,out){MP.conn={open:true,c,out};MP.last=performance.now();for
 function mpIn(m,c){MP.last=performance.now();if(m.t==='ping'||m.t==='hello'||m.t==='welcome')return;mpRecv(m)}
 function mpHost(){if(typeof WebSocket==='undefined'){mpStatus('2 players needs the internet version of the app.');return}
   mpClose();const A='ABCDEFGHJKLMNPQRSTUVWXYZ';MP.code=Array.from({length:4},()=>A[Math.floor(Math.random()*A.length)]).join('');MP.role='host';
-  $('#mpPick').classList.add('hidden');$('#mpWait').classList.remove('hidden');$('#mpShow').textContent=MP.code;$('#mpWaitText').textContent='Tell your partner this code:';mpStatus('Opening a room…');
+  $('#mpPick').classList.add('hidden');$('#mpWait').classList.remove('hidden');$('#mpShow').textContent=MP.code;$('#mpWaitText').textContent=(MP.cfg&&LEVELS()[MP.cfg.start]?'Landmark: '+(MP.cfg.start+1)+'. '+LEVELS()[MP.cfg.start].name+'. ':'Free roam. ')+'Tell your partner this code:';mpStatus('Opening a room…');
   const inbox=TOPIC+MP.code+'/h',out=TOPIC+MP.code+'/g';let ups=0,downs=0;
   MP.socks=BROKERS.map(u=>mqConnect(u,inbox,(m,c)=>{
       if(m.t==='hello'){if(!MP.conn){c.pub(out,{t:'welcome'});mpLinked(c,out);mpStatus('Partner joined!');mpStart()}else if(MP.conn.c===c)c.pub(out,{t:'welcome'});return}
@@ -815,14 +815,19 @@ function mpJoin(){if(typeof WebSocket==='undefined'){mpStatus('2 players needs t
     c=>{const say=()=>{if(MP.conn||c.closed||MP.role!=='guest')return;c.pub(out,{t:'hello'});if(++tries<40)setTimeout(say,700)};say()},
     ()=>{if(++downs>=BROKERS.length&&!MP.conn)mpStatus('Could not reach the internet relay. Check your connection and try again.')}));
   MP.jt=setTimeout(()=>{if(!MP.conn)mpStatus('No game with that code yet. Check the code, and that the host phone is still on the waiting screen.')},12000)}
-function mpStart(){MP.seed=newSeed();mpSend({t:'start',seed:MP.seed,mode:MP.mode,cfg:MP.cfg});mpBegin(MP.seed)}
+const APP_V=13;
+// which landmark 2 players starts on: the one after the last you beat together (else the Liberty Bell)
+const mpNextIdx=()=>{let i=0;try{i=+localStorage.getItem('sinkhole-mp-next')||0}catch(e){}return i>=0&&i<LEVELS().length?i:0};
+const mpSetNext=i=>{try{localStorage.setItem('sinkhole-mp-next',String(i))}catch(e){}};
+function mpAdvance(){const nx=LEVELS()[lvlIdx+1];if(won&&nx&&MP.cfg&&MP.cfg.start>=0){MP.cfg.start=lvlIdx+1;MP.cfg.sid=nx.id;mpSetNext(lvlIdx+1)}}
+function mpStart(){MP.seed=newSeed();mpSend({t:'start',seed:MP.seed,mode:MP.mode,cfg:MP.cfg,v:APP_V});mpBegin(MP.seed)}
 function mpBegin(sd){TL=MP.cfg.time||RUSH;spMul=MP.cfg.speed;MP.on=true;MP.ate=[];MP.cool=0;peer.seen=false;peer.done=false;peer.sc=0;$('#mpMenu').classList.add('hidden');
   $('#pChip').classList.remove('hidden');play(MP.cfg.time?'rush':'free',sd,MP.cfg.start);
   toast({race:'Race! Grow faster. A much bigger hole can swallow the other',coop:'Team up! You both grow from what either of you eats',side:'Side by side: same map, who gets further?'}[MP.mode]+(LEVELS()[MP.cfg.start]?'. Goal: '+theG(LEVELS()[MP.cfg.start].goal):''),3600)}
 function mpRecv(m){if(!m||typeof m!=='object')return;
   if(m.t==='start'&&MP.role==='guest'){MP.mode=['race','coop','side'].includes(m.mode)?m.mode:'race';const c=m.cfg||{};
-    MP.cfg={time:[0,180,240,300,600].includes(+c.time)?+c.time:300,start:(()=>{const j=typeof c.sid==='string'&&c.sid?LEVELS().findIndex(L=>L.id===c.sid):-2;return j>=0?j:c.sid===''?-1:Math.max(-1,Math.min(LEVELS().length-1,c.start|0))})(),sid:c.sid,speed:+c.speed===1.35?1.35:1,eat:c.eat!==false,catchup:c.catchup!==false};mpBegin(m.seed>>>0||1);return}
-  if(m.t==='again'&&MP.role==='host'&&MP.conn){if(state==='over')mpStart();else toast('Your partner wants a rematch: finish this run first');return}
+    MP.cfg={time:[0,180,240,300,600].includes(+c.time)?+c.time:300,start:(()=>{const j=typeof c.sid==='string'&&c.sid?LEVELS().findIndex(L=>L.id===c.sid):-2;return j>=0?j:c.sid===''?-1:Math.max(-1,Math.min(LEVELS().length-1,c.start|0))})(),sid:c.sid,speed:+c.speed===1.35?1.35:1,eat:c.eat!==false,catchup:c.catchup!==false};mpBegin(m.seed>>>0||1);if(MP.cfg.start>=0)mpSetNext(MP.cfg.start);if(m.v!==APP_V)setTimeout(()=>toast('Your two phones have different versions of the game. Close the app fully on both phones and reopen it.',6000),3800);return}
+  if(m.t==='again'&&MP.role==='host'&&MP.conn){if(state==='over'){if(m.next)mpAdvance();mpStart()}else toast('Your partner wants a rematch: finish this run first');return}
   if(m.t==='s'){peer.tx=+m.x||0;peer.tz=+m.z||0;peer.tR=+m.R||1;peer.lvl=m.lv|0;peer.sc=m.sc|0;
     if(!peer.seen||m.st!==peer.st){peer.x=peer.tx;peer.z=peer.tz;peer.R=peer.tR}peer.st=m.st|0;peer.seen=true;
     if(MP.role==='guest'&&MP.mode!=='side'&&mode==='rush'&&state==='play'&&typeof m.tl==='number')timeLeft+=(m.tl-timeLeft)*.5;
@@ -855,8 +860,8 @@ function showVs(){const el=$('#eVs');if(!MP.conn&&!peer.seen){el.classList.add('
     :'You '+score.toLocaleString()+' vs partner '+peer.sc.toLocaleString()+(MP.mode==='side'&&!peer.done?' (still playing)':' · '+w);el.classList.remove('hidden')}
 let mpSel='race';
 document.querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{mpSel=b.dataset.m;document.querySelectorAll('.seg button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
-$('#play2').onclick=()=>{$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#mpMenu').classList.remove('hidden');$('#mpPick').classList.remove('hidden');$('#mpWait').classList.add('hidden');mpStatus('');const ss=$('#sStart');if(ss.options.length)ss.value='0'};
-$('#mpHost').onclick=()=>{MP.mode=mpSel;{const si=+$('#sStart').value;MP.cfg={time:+$('#sTime').value,start:si,sid:(LEVELS()[si]||{}).id||'',speed:+$('#sSpeed').value,eat:$('#sEat').checked,catchup:$('#sCatch').value==='1'}};mpHost()};
+$('#play2').onclick=()=>{$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#mpMenu').classList.remove('hidden');$('#mpPick').classList.remove('hidden');$('#mpWait').classList.add('hidden');mpStatus('');const ss=$('#sStart');if(ss.options.length)ss.value=String(mpNextIdx())};
+$('#mpHost').onclick=()=>{MP.mode=mpSel;{const si=+$('#sStart').value;if(si>=0)mpSetNext(si);MP.cfg={time:+$('#sTime').value,start:si,sid:(LEVELS()[si]||{}).id||'',speed:+$('#sSpeed').value,eat:$('#sEat').checked,catchup:$('#sCatch').value==='1'}};mpHost()};
 $('#mpJoin').onclick=mpJoin;$('#mpCode').addEventListener('keydown',e=>{if(e.key==='Enter')mpJoin()});
 $('#mpBack').onclick=()=>{mpClose();$('#mpMenu').classList.add('hidden');$('#menu').classList.remove('hidden');state==='over'&&(state='menu')};
 
@@ -884,9 +889,9 @@ function goalHud(){if(!goalObj)return;if(goalObj.fall||won){$('#goalChip').class
 function endCard(title,timeTxt,bestTxt){state='over';joy=null;stick.style.display='none';$('#endBtn').classList.add('hidden');$('#goalChip').classList.add('hidden');
   $('#endTitle').textContent=title;$('#eScore').textContent=score.toLocaleString();$('#eStage').textContent=timeTxt;$('#eSize').textContent=curLvl;$('#eBest').textContent=bestTxt;
   if(MP.on||peer.seen)showVs();else $('#eVs').classList.add('hidden');
-  const nx=LEVELS()[lvlIdx+1];$('#againRush').textContent=MP.conn?'Play again together':lastFail?'Try again':lvlIdx<0?'Play again':nx?'Next: '+nx.name:'Play again';
+  const nx=LEVELS()[lvlIdx+1];$('#againRush').textContent=MP.conn?(won&&nx&&lvlIdx>=0?'Next together: '+nx.name:'Play again together'):lastFail?'Try again':lvlIdx<0?'Play again':nx?'Next: '+nx.name:'Play again';
   $('#againFree').classList.toggle('hidden',!!MP.conn);$('#end').classList.remove('hidden')}
-function levelWin(who){if(won)return;won=true;const L=LEVELS()[lvlIdx];let bt='–';
+function levelWin(who){if(won)return;won=true;const L=LEVELS()[lvlIdx];let bt='–';if(MP.on&&L&&LEVELS()[lvlIdx+1])mpSetNext(lvlIdx+1);
   if(L&&who==='me'){const prev=lvBest[L.id];if(!prev||elapsed<prev){lvBest[L.id]=Math.round(elapsed);try{localStorage.setItem('sinkhole-levels',JSON.stringify(lvBest))}catch(e){}}}
   if(L&&lvBest[L.id])bt=fmt(lvBest[L.id]);chime([523,659,784,1047,1319,1568]);
   const t=who==='me'?(MP.on&&MP.mode==='coop'?'Team win! You swallowed '+theG(goal)+'!':'You swallowed '+theG(goal)+'!'):who==='team'?'Team win! Your partner swallowed '+theG(goal)+'!':'Your partner swallowed '+theG(goal)+' first!';
@@ -902,7 +907,7 @@ function renderLevels(){const box=$('#levels');box.innerHTML='';LEVELS().forEach
   $('#levels').classList.toggle('hidden',!LEVELS().length);$('.pickh').classList.toggle('hidden',!LEVELS().length);
   const sel=$('#sStart');sel.innerHTML='';LEVELS().forEach((L,i)=>{const o=document.createElement('option');o.value=i;o.textContent=L.name;sel.append(o)});{const o=document.createElement('option');o.value=-1;o.textContent='Free roam';sel.append(o)}}
 $('#playFree').onclick=()=>play('free');
-$('#againRush').onclick=()=>{if(MP.conn){MP.on=false;if(MP.role==='host')mpStart();else{mpSend({t:'again'});toast('Asking the host for a rematch…')}}else{const nx=LEVELS()[lvlIdx+1];play('free',0,lastFail?lvlIdx:lvlIdx>=0&&nx?lvlIdx+1:lvlIdx)}};
+$('#againRush').onclick=()=>{if(MP.conn){MP.on=false;const nxt=won&&lvlIdx>=0&&!!LEVELS()[lvlIdx+1];if(MP.role==='host'){if(nxt)mpAdvance();mpStart()}else{mpSend({t:'again',next:nxt});toast(nxt?'Asking the host to start the next landmark…':'Asking the host for a rematch…')}}else{const nx=LEVELS()[lvlIdx+1];play('free',0,lastFail?lvlIdx:lvlIdx>=0&&nx?lvlIdx+1:lvlIdx)}};
 $('#againFree').onclick=()=>{$('#end').classList.add('hidden');goalObj=null;goal=null;timeLeft=Math.max(timeLeft,1);$('#goalChip').classList.add('hidden');mode='free';state='play';$('#endBtn').classList.remove('hidden');toast('Keep exploring Philly!')};
 $('#toMenu').onclick=showMenu;
 // ---------- sightseeing: fly over the real city ----------
