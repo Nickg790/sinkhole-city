@@ -522,12 +522,12 @@ window.ENG={THREE,scene,camera,renderer,sun,hemi,get gu(){return gu},VM,merge,P,
 const btex=new THREE.DataTexture(new Uint8Array(N*N*4),N,N,THREE.RGBAFormat);btex.magFilter=btex.minFilter=THREE.NearestFilter;
 const tex1=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1,THREE.RGBAFormat);tex1.needsUpdate=true;
 const gu={hp:{value:new THREE.Vector2()},hr:{value:1},hp2:{value:new THREE.Vector2(9e4,9e4)},hr2:{value:0},bt:{value:btex},gt:{value:0},orb:{value:new Array(8).fill(0)},
-  mt:{value:tex1},mm:{value:tex1},mb:{value:new THREE.Vector4(0,0,1,1)},tm:{value:0},av:{value:new THREE.Vector4()},aw:{value:0}};
+  mt:{value:tex1},mm:{value:tex1},mb:{value:new THREE.Vector4(0,0,1,1)},bb:{value:new THREE.Vector4(-1e5,-1e5,1e5,1e5)},pl:{value:0},tm:{value:0},av:{value:new THREE.Vector4()},aw:{value:0}};
 const F=v=>v.toFixed(1);
 const gmat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:1,metalness:0});
 gmat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,gu);
   sh.vertexShader='varying vec2 vW;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xz;');
-  sh.fragmentShader=`uniform vec2 hp,hp2;uniform float hr,hr2,gt,tm,aw;uniform vec4 av;uniform float orb[8];uniform sampler2D bt,mt,mm;uniform vec4 mb;varying vec2 vW;
+  sh.fragmentShader=`uniform vec2 hp,hp2;uniform float hr,hr2,gt,tm,aw;uniform vec4 av;uniform float orb[8];uniform sampler2D bt,mt,mm;uniform vec4 mb,bb;uniform float pl;varying vec2 vW;
 float hs(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+vec2(1,1)),f.x),f.y);}
 float fb(vec2 p){return vn(p)*.5+vn(p*2.13)*.3+vn(p*4.7)*.2;}
@@ -566,8 +566,14 @@ vec3 starf(vec2 p,float sc){vec2 c=floor(p*sc);float h=hs(c);vec2 f=fract(p*sc)-
  }else if(gt>9.5){
   vec2 mu=vec2((vW.x-mb.x)/mb.z,1.-(vW.y-mb.y)/mb.w);float sm=texture2D(mt,mu).r;
   vec3 asp=vec3(.29,.295,.305)*(.86+.12*n+.08*n3);asp=mix(asp,asp*1.2,smoothstep(.62,.78,fb(vW*.07)));if(fract(vW.x*.031+vW.y*.017)<.004)asp*=.72;
-  vec3 lot=mix(mix(vec3(.3,.41,.2),vec3(.45,.42,.34),smoothstep(.35,.65,fb(vW*.015))),vec3(.5,.49,.47),smoothstep(.55,.8,fb(vW*.04+5.)))*(.88+.12*n3);
+  vec3 lot;
+  if(pl>.5){vec2 g=vec2(dot(vW,vec2(.98716,.15971)),dot(vW,vec2(.15971,-.98716)));float ny=mod(g.y,18.),ex=mod(g.x,2.7),fe=max(fwidth(g.x),.02);
+    lot=vec3(.33,.335,.345)*(.9+.08*n+.05*n3);float ln=0.;
+    if(ny<11.){ln=max(ln,1.-smoothstep(.06,.06+fe*1.5,min(ex,2.7-ex)));ln=max(ln,1.-smoothstep(.06,.06+fe*1.5,abs(ny-5.5)));}
+    ln=max(ln,1.-smoothstep(.06,.06+fe*1.5,min(abs(ny),abs(ny-11.))));lot=mix(lot,vec3(.82,.81,.76),ln*.85*clamp(1.-fe*4.,0.,1.));}
+  else{lot=mix(vec3(.3,.45,.19),vec3(.42,.56,.26),n)*(.93+.07*n3);}
   col=mix(lot,asp,smoothstep(.2,.55,sm));
+  {float o=max(max(bb.x-vW.x,vW.x-bb.z),max(bb.y-vW.y,vW.y-bb.w));if(o>0.){float k=smoothstep(0.,40.,o);col=mix(col,vec3(dot(col,vec3(.33)))*.55,k*.85);}}
  }else if(gt>8.5){
   vec2 mu=vec2((vW.x-(${F(WMIN)}))/${F(MSZ)},1.-(vW.y-(${F(WMIN)}))/${F(MSZ)});vec3 mk=texture2D(mm,mu).rgb;col=texture2D(mt,mu).rgb*(.95+.1*(n3-.5)+.06*(n-.5));
   if(mk.b>.3){float w=fb(vW*.3+vec2(tm*.25,tm*.18));col*=.92+.16*w;col+=vec3(.07,.09,.1)*smoothstep(.64,.82,fb(vW*1.1+vec2(-tm*.35,tm*.22)))*mk.b;}
@@ -812,7 +818,7 @@ function mpJoin(){if(typeof WebSocket==='undefined'){mpStatus('2 players needs t
 function mpStart(){MP.seed=newSeed();mpSend({t:'start',seed:MP.seed,mode:MP.mode,cfg:MP.cfg});mpBegin(MP.seed)}
 function mpBegin(sd){TL=MP.cfg.time||RUSH;spMul=MP.cfg.speed;MP.on=true;MP.ate=[];MP.cool=0;peer.seen=false;peer.done=false;peer.sc=0;$('#mpMenu').classList.add('hidden');
   $('#pChip').classList.remove('hidden');play(MP.cfg.time?'rush':'free',sd,MP.cfg.start);
-  toast({race:'Race! Grow faster. A much bigger hole can swallow the other',coop:'Team up! You both grow from what either of you eats',side:'Side by side: same map, who gets further?'}[MP.mode]+(LEVELS()[MP.cfg.start]?'. Goal: the '+LEVELS()[MP.cfg.start].goal:''),3600)}
+  toast({race:'Race! Grow faster. A much bigger hole can swallow the other',coop:'Team up! You both grow from what either of you eats',side:'Side by side: same map, who gets further?'}[MP.mode]+(LEVELS()[MP.cfg.start]?'. Goal: '+theG(LEVELS()[MP.cfg.start].goal):''),3600)}
 function mpRecv(m){if(!m||typeof m!=='object')return;
   if(m.t==='start'&&MP.role==='guest'){MP.mode=['race','coop','side'].includes(m.mode)?m.mode:'race';const c=m.cfg||{};
     MP.cfg={time:[0,180,240,300,600].includes(+c.time)?+c.time:300,start:(()=>{const j=typeof c.sid==='string'&&c.sid?LEVELS().findIndex(L=>L.id===c.sid):-2;return j>=0?j:c.sid===''?-1:Math.max(-1,Math.min(LEVELS().length-1,c.start|0))})(),sid:c.sid,speed:+c.speed===1.35?1.35:1,eat:c.eat!==false,catchup:c.catchup!==false};mpBegin(m.seed>>>0||1);return}
@@ -827,7 +833,7 @@ function mpRecv(m){if(!m||typeof m!=='object')return;
     else if(state==='warp'&&!warped&&MP.role==='guest')warpSeed=m.seed>>>0||1;return}
   if(m.t==='gotcha'&&MP.mode==='race'&&state==='play'){MP.cool=T+4;area=Math.max(R0*R0,area*.55);curLvl=levelOf(area);Rt=LR(curLvl);R=Math.min(R,Rt);
     {const a=Math.random()*6.283,d=25+Math.random()*30;hole.x=Math.max(WMIN+20,Math.min(WMAX-20,start.x+Math.cos(a)*d));hole.z=Math.max(WMIN+20,Math.min(WMAX-20,start.z+Math.sin(a)*d))}toast('You got swallowed! You shrank and landed somewhere new',3000);chime([392,330,262]);return}
-  if(m.t==='goal'&&state==='play'&&!won){if(MP.mode==='side')toast('Your partner swallowed the '+(goal||'landmark')+'!',3000);else levelWin(MP.mode==='coop'?'team':'them');return}
+  if(m.t==='goal'&&state==='play'&&!won){if(MP.mode==='side')toast('Your partner swallowed '+theG(goal||'landmark')+'!',3000);else levelWin(MP.mode==='coop'?'team':'them');return}
   if(m.t==='end'){peer.done=true;peer.sc=m.sc|0;if(MP.mode!=='side'&&state==='play')finish(true);else if(state==='over')showVs()}}
 function mpStep(dt){
   const here=peerHere();
@@ -856,6 +862,7 @@ $('#mpBack').onclick=()=>{mpClose();$('#mpMenu').classList.add('hidden');$('#men
 
 // ---------- flow ----------
 const LEVELS=()=>stageDef(0).levels||[];
+const theG=(g,cap)=>/^(City Hall|Boathouse Row|Lincoln Financial Field|Eastern State Penitentiary|Independence Hall)$/.test(g)?g:(cap?'The ':'the ')+g;
 let lastFail=false;
 let lvBest={};try{lvBest=JSON.parse(localStorage.getItem('sinkhole-levels')||'{}')||{}}catch(e){}
 const needSize=s_=>{for(let n=1;n<=END;n++)if(LR(n)*.92>s_)return n;return END};
@@ -869,7 +876,7 @@ function play(m,sd,lv=-1){
   goal=L?L.goal:null;goalObj=goal?objs.find(o=>o.name===goal)||(stageDef(0).findGoal&&stageDef(0).findGoal(goal))||null:null;goalNeed=goalObj?needSize(goalObj.s):1;won=false;yaw=yawT=0;
   state='play';$('#mpMenu').classList.add('hidden');$('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#endBtn').classList.toggle('hidden',m!=='free'||!!goalObj);
   $('#goalChip').classList.toggle('hidden',!goalObj);
-  toast(goalObj?'Grow to size '+goalNeed+' and swallow the '+goal+(mode==='rush'&&L?' before the clock runs out!':'!'):'Free roam: explore Philly and eat everything',3600);canvas.focus()}
+  toast(goalObj?'Grow to size '+goalNeed+' and swallow '+theG(goal)+(mode==='rush'&&L?' before the clock runs out!':'!'):'Free roam: explore Philly and eat everything',3600);canvas.focus()}
 function goalHud(){if(!goalObj)return;if(goalObj.fall||won){$('#goalChip').classList.add('hidden');return}
   const p=goalObj.m.position,dx=p.x-hole.x,dz=p.z-hole.z,yc=Math.cos(yaw),ys=Math.sin(yaw),sx=dx*yc-dz*ys,sy=-dx*ys-dz*yc;
   $('#goalArrow').style.transform='rotate('+Math.atan2(sx,sy)+'rad)';
@@ -882,11 +889,11 @@ function endCard(title,timeTxt,bestTxt){state='over';joy=null;stick.style.displa
 function levelWin(who){if(won)return;won=true;const L=LEVELS()[lvlIdx];let bt='–';
   if(L&&who==='me'){const prev=lvBest[L.id];if(!prev||elapsed<prev){lvBest[L.id]=Math.round(elapsed);try{localStorage.setItem('sinkhole-levels',JSON.stringify(lvBest))}catch(e){}}}
   if(L&&lvBest[L.id])bt=fmt(lvBest[L.id]);chime([523,659,784,1047,1319,1568]);
-  const t=who==='me'?(MP.on&&MP.mode==='coop'?'Team win! You swallowed the '+goal+'!':'You swallowed the '+goal+'!'):who==='team'?'Team win! Your partner swallowed the '+goal+'!':'Your partner swallowed the '+goal+' first!';
+  const t=who==='me'?(MP.on&&MP.mode==='coop'?'Team win! You swallowed '+theG(goal)+'!':'You swallowed '+theG(goal)+'!'):who==='team'?'Team win! Your partner swallowed '+theG(goal)+'!':'Your partner swallowed '+theG(goal)+' first!';
   setTimeout(()=>endCard(t,fmt(elapsed),bt),900)}
 function finish(remote){if(state==='over')return;if(MP.on&&!remote)mpSend({t:'end',sc:score});const L=LEVELS()[lvlIdx];
   lastFail=!!(L&&!won&&mode==='rush'&&!MP.on);
-  endCard(lastFail?'Out of time! The '+goal+' is still standing':mode==='rush'?"Time's up":'Run over',fmt(elapsed),L&&lvBest[L.id]?fmt(lvBest[L.id]):'–')}
+  endCard(lastFail?'Out of time! '+theG(goal,1)+' is still standing':mode==='rush'?"Time's up":'Run over',fmt(elapsed),L&&lvBest[L.id]?fmt(lvBest[L.id]):'–')}
 function showMenu(){mpClose();state='menu';endTour();$('#end').classList.add('hidden');$('#mpMenu').classList.add('hidden');$('#goalChip').classList.add('hidden');$('#endBtn').classList.add('hidden');$('#menu').classList.remove('hidden');renderLevels()}
 function renderLevels(){const box=$('#levels');box.innerHTML='';LEVELS().forEach((L,i)=>{const b=document.createElement('button');b.type='button';b.className='lv';b.setAttribute('role','listitem');
     const nm=document.createElement('b');nm.textContent=(i+1)+'. '+L.name;const bl=document.createElement('span');bl.textContent=L.blurb||'';b.append(nm,bl);
@@ -909,11 +916,11 @@ function setTime(i){todI=i;const t=TOD[i],st=stageDef(stageIdx);if(!st.big&&i)re
 function startTour(key){const st=stageDef(0);if(!st.big){toast('Sightseeing needs the real map');return}
   if(!st.ready({map:key})){toast('Loading '+(key==='sports'?'the sports complex':'the map')+'…',6000);st.load({map:key}).then(()=>startTour(key)).catch(()=>toast('Could not load the map',3000));return}
   mpClose();tourKey=key;buildLevel={map:key};startOverride=null;lvlIdx=-1;goalObj=null;goal=null;enterStage(0);
-  state='tour';R=Rt=.01;zf=key==='cc'?9:7;tiltT=.5;tourFly=null;
+  state='tour';R=Rt=.01;zf=key==='cc'?9:7;tiltT=.62;tourFly=null;
   $('#menu').classList.add('hidden');$('#end').classList.add('hidden');$('#goalChip').classList.add('hidden');$('#endBtn').classList.add('hidden');
   document.body.classList.add('touring');$('#tourBar').classList.remove('hidden');$('#tourMap').textContent=key==='cc'?'🏟️ Sports complex':'🏙️ Center City';setTime(todI);
   const box=$('#tourChips');box.innerHTML='';for(const l of st.landmarks()){const b=document.createElement('button');b.type='button';b.setAttribute('role','listitem');b.textContent=l.name;
-    b.onclick=()=>{tourFly={x:l.x,z:l.z,zf:Math.max(1.6,l.dist*4.5)};tiltT=.42};box.append(b)}
+    b.onclick=()=>{tourFly={x:l.x,z:l.z,zf:Math.max(2.2,l.dist*5)};tiltT=.68};box.append(b)}
   toast(key==='cc'?'Welcome to Philadelphia! Tap a landmark to fly there':'The South Philly sports complex',3000)}
 function endTour(){wall.visible=ring.visible=true;if(!document.body.classList.contains('touring'))return;document.body.classList.remove('touring');$('#tourBar').classList.add('hidden');$('#labels').innerHTML='';setTime(0)}
 const lblPool=[];
@@ -927,8 +934,8 @@ function tourStep(dt){let ix=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowle
   camUpdate(dt,ch);
   // floating names over the landmarks in view
   const L=stageDef(0).landmarks?stageDef(0).landmarks():[],box=$('#labels');let n=0;
-  for(const l of L){pv.set(l.x,30+l.dist*14,l.z).project(camera);const d=Math.hypot(l.x-cam.x,l.z-cam.z);
-    if(pv.z<1&&Math.abs(pv.x)<.95&&pv.y>-.6&&pv.y<.95&&d<fogFar*.7){let el=lblPool[n];if(!el){el=document.createElement('div');el.className='lbl';lblPool.push(el)}if(!el.parentNode)box.append(el);
+  for(const l of L){pv.set(l.x,14+l.dist*9,l.z).project(camera);const d=Math.hypot(l.x-cam.x,l.z-cam.z);pv.y=Math.min(pv.y,.82);
+    if(pv.z<1&&Math.abs(pv.x)<.95&&pv.y>-.6&&d<fogFar*.7){let el=lblPool[n];if(!el){el=document.createElement('div');el.className='lbl';lblPool.push(el)}if(!el.parentNode)box.append(el);
       el.textContent=l.name;el.style.left=(pv.x*.5+.5)*innerWidth+'px';el.style.top=(-pv.y*.5+.5)*innerHeight+'px';el.style.opacity=Math.max(.35,1-d/(fogFar*.7));n++}}
   for(let i=n;i<lblPool.length;i++)lblPool[i].remove()}
 $('#playTour').onclick=()=>startTour('cc');

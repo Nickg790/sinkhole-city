@@ -141,7 +141,7 @@ const BCODE=`
     rough=mix(.86,.1,win);met=mix(0.,.75,win);
     emi=vec3(1.,.8,.5)*win*step(.55,hs(id*1.31+vr))*night*1.2;}
   col*=.66+.34*smoothstep(0.,7.,y);`;
-let GHOST,BMAT,BMATF,SWM,PKM,WTM,MKM,TRM,TRMF,LTM,FLM,mats=false;
+let LOTM,CARG=null,GHOST,BMAT,BMATF,SWM,PKM,WTM,MKM,TRM,TRMF,LTM,FLM,mats=false;
 function makeMats(){if(mats)return;mats=true;
   U.seeH.value=new T.Vector4(0,0,1,0);
   const bm=(fade,key)=>patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.86,metalness:0,envMapIntensity:1.1}),
@@ -169,6 +169,12 @@ function makeMats(){if(mats)return;mats=true;
   MKM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.7,metalness:0,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
     {key:'mk',vc:true,vdecl:'attribute vec2 md;varying vec2 vMD;',vbody:'vMD=md;',fdecl:'varying vec2 vMD;',code:`
     if(vMD.y>0.&&fract(vMD.x/vMD.y)>.5)discard;col*=.8+.25*vn(vWP.xz*2.3);`});
+  LOTM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9,metalness:0}),{key:'lot',vc:true,code:`
+    vec2 g=grd(vWP.xz);float ny=mod(g.y,18.),ex=mod(g.x,2.7),fe=max(fwidth(g.x),.02),ln=0.;
+    vec3 a=L(vec3(.36,.365,.375))*(.86+.1*fb(vWP.xz*.25)+.06*vn(vWP.xz*3.));
+    if(ny<11.){ln=max(ln,1.-smoothstep(.06,.06+fe*1.5,min(ex,2.7-ex)));ln=max(ln,1.-smoothstep(.06,.06+fe*1.5,abs(ny-5.5)));}
+    ln=max(ln,1.-smoothstep(.06,.06+fe*1.5,min(abs(ny),abs(ny-11.))));
+    col=mix(a,L(vec3(.86,.85,.8)),ln*.85*clamp(1.-fe*4.,0.,1.))*col;`});
   TRM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9,metalness:0}),{key:'tr',vc:true,hole:false,code:'col*=.9+.2*vn(vWP.xz*.5+vWP.y);'});
   TRMF=new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9});
   LTM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.5,metalness:.3}),{key:'lt',vc:true,hole:false,code:'if(vWP.y>3.8&&col.r>.6)emi=vec3(1.,.85,.6)*night*1.6;'});}
@@ -182,7 +188,7 @@ function setFade(w,it,on){if(it.t===1){if(!FM){FM=new T.Matrix4();FQ=new T.Quate
   const ch=w.chunks[it.ch];if(!ch||!ch.bmesh)return;const a=ch.bmesh.geometry.attributes.fd;if(!a)return;a.array.fill(on?255:0,it.v0,it.v0+it.vn);a.needsUpdate=true;
   ch.nfd=(ch.nfd||0)+(on?1:-1);ch.ghost.visible=ch.nfd>0}
 function inTheWay(w,hole,R,state){const now=new Set();
-  if(state==='play'||state==='menu'){const cp=E.camera.position,dx=cp.x-hole.x,dz=cp.z-hole.z,L=Math.hypot(dx,dz)||1,ux=dx/L,uz=dz/L,y0=Math.min(R*.3,4),pad=R*.85+1;
+  if(state==='play'||state==='menu'||state==='tour'){const cp=E.camera.position,dx=cp.x-hole.x,dz=cp.z-hole.z,L=Math.hypot(dx,dz)||1,ux=dx/L,uz=dz/L,y0=Math.min(R*.3,4),pad=R*.85+1;
     const x0=Math.min(hole.x,cp.x)-90,x1=Math.max(hole.x,cp.x)+90,z0=Math.min(hole.z,cp.z)-90,z1=Math.max(hole.z,cp.z)+90;
     for(let gx=Math.floor(x0/CELL);gx<=Math.floor(x1/CELL);gx++)for(let gz=Math.floor(z0/CELL);gz<=Math.floor(z1/CELL);gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
       for(const idx of a){const it=w.items[idx];if(it.eaten||!(it.ring||it.t===1))continue;if(it.t===1&&!it.br)it.br=(it.s-.2)/.62;const ex=it.x-hole.x,ez=it.z-hole.z,al=ex*ux+ez*uz,lat=Math.abs(ex*uz-ez*ux);
@@ -205,7 +211,9 @@ function vcGeo(parts){const geos=[];for(const [g,c] of parts){const q=g.index?g:
   for(const g of geos){P.set(g.attributes.position.array,ov*3);C.set(g.attributes.color.array,ov*3);
     if(g.index)for(let i=0;i<g.index.count;i++)I[oi++]=g.index.array[i]+ov;else for(let i=0;i<g.attributes.position.count;i++)I[oi++]=i+ov;ov+=g.attributes.position.count}
   const bg=new T.BufferGeometry();bg.setAttribute('position',new T.BufferAttribute(P,3));bg.setAttribute('color',new T.BufferAttribute(C,3));bg.setIndex(new T.BufferAttribute(I,1));bg.computeBoundingSphere();return bg}
-function unitGeos(){if(TREEG)return;
+function unitGeos(){if(!CARG){const b=(w,h,d,x,y,z)=>{const g=new T.BoxGeometry(w,h,d);g.translate(x,y,z);return g};
+    CARG=vcGeo([[b(1.8,.75,4.4,0,.57,0),'#ffffff'],[b(1.62,.55,2.3,0,1.2,-.25),'#2b3138']])}
+  if(TREEG)return;
   const sp=(r,x,y,z,sy,seg)=>{const g=new T.SphereGeometry(r,seg||7,LOW?4:5);g.scale(1,sy,1);g.translate(x,y,z);return g};
   const cy=(r0,r1,h,y,seg)=>{const g=new T.CylinderGeometry(r0,r1,h,seg||5,1);g.translate(0,y,0);return g};
   TREEG=vcGeo([[cy(.026,.04,.52,.26),'#5e4636'],[sp(.5,0,.64,0,.66),'#4f7d36'],[sp(.32,.2,.8,.12,.8),'#5f9142'],[sp(.3,-.18,.76,-.16,.8),'#45722f']]);
@@ -324,7 +332,7 @@ async function build(w,d,prog){
   const t0=performance.now(),bfp=new Map(),addFp=(x,z,A)=>{const k=gkey(x,z);let a=bfp.get(k);if(!a)bfp.set(k,a=[]);a.push(x,z,A)};
   for(let bi=0;bi<d.b.length;bi++){
     if(bi%2500===0){prog(bi/d.b.length*.7);await tick()}
-    if(skip.has(bi))continue;const b=d.b[bi];
+    if(skip.has(bi)){const r0=dec(d.b[bi][3]);if(r0.length>=6){const c0=cen(r0);addFp(c0.x,c0.z,Math.abs(area(r0)))}continue}const b=d.b[bi];
     let outer=dec(b[3]);if(outer.length<6)continue;let A=area(outer);if(A>0)outer=rev(outer);A=Math.abs(A);
     const holes=[];for(let k=4;k<b.length;k++){let hr=dec(b[k]);if(hr.length<6)continue;if(area(hr)<0)hr=rev(hr);holes.push(hr)}
     let h=b[0]/10,mh=b[1]/10;let name=renamed[bi]||(b[2]>=0?N[b[2]]:'');
@@ -362,23 +370,32 @@ async function build(w,d,prog){
     cap(pk,r,holes,.18,pkc,0,0);w.parks.push({name:p[0]>=0?N[p[0]]:'',r,c:cen(r),A:-area(r)})}
   gm(pk,PKM,'parks');
   // ---- open blocks (Independence Mall, plazas, empty lots): a lawn inside the sidewalk, with trees ----
-  {const lw=new GB(),lwc=lc('#ffffff');let nl=0,nt=0;const R2=RNG(4242);
-    for(const ch of w.chunks)for(const r of ch.curbs){const Ab=-area(r);if(Ab<1800||Ab>2.5e5)continue;
+  {const lw=new GB(),lwc=lc('#ffffff'),lotG=new GB(),LOTS=w.key==='sports';let nl=0,nt=0,ncar=0;const R2=RNG(4242);
+    for(const ch of w.chunks)for(const r of ch.curbs){const Ab=-area(r);if(Ab<1800||Ab>(LOTS?8e5:2.5e5))continue;
       let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<r.length;i+=2){x0=Math.min(x0,r[i]);x1=Math.max(x1,r[i]);z0=Math.min(z0,r[i+1]);z1=Math.max(z1,r[i+1])}
       const near=[];let cov=0;
       for(let gx=Math.floor(x0/CELL)-1;gx<=Math.floor(x1/CELL)+1;gx++)for(let gz=Math.floor(z0/CELL)-1;gz<=Math.floor(z1/CELL)+1;gz++){const a=bfp.get((gx+600)*4096+(gz+600));if(!a)continue;
         for(let i=0;i<a.length;i+=3){near.push(a[i],a[i+1],a[i+2]);if(inside(a[i],a[i+1],r))cov+=a[i+2]}}
       cov/=Ab;if(cov>.42)continue;
       const c=cen(r);if(w.parks.some(p=>inside(c.x,c.z,p.r)))continue;
-      const k=Math.max(.55,1-6/Math.sqrt(Ab/Math.PI)),inr=scaleRing(r,c,k);let ok=true;for(let i=0;i<inr.length;i+=2)if(!inside(inr[i],inr[i+1],r)){ok=false;break}
-      if(!ok)continue;cap(lw,inr,[],.175,lwc,0,0);nl++;
-      const clear=(x,z,m)=>{for(let i=0;i<near.length;i+=3){const rr=Math.sqrt(near[i+2]/Math.PI)*1.15+m;if((x-near[i])**2+(z-near[i+1])**2<rr*rr)return false}return true};
+      const k=Math.max(.55,1-6/Math.sqrt(Ab/Math.PI));let inr=scaleRing(r,c,k),ok=true;for(let i=0;i<inr.length;i+=2)if(!inside(inr[i],inr[i+1],r)){ok=false;break}
+      if(!ok&&LOTS){inr=r;ok=true}
+      if(!ok)continue;const clear=(x,z,m)=>{for(let i=0;i<near.length;i+=3){const rr=Math.sqrt(near[i+2]/Math.PI)*1.15+m;if((x-near[i])**2+(z-near[i+1])**2<rr*rr)return false}return true};
+      if(LOTS){cap(lotG,inr,[],.175,lwc,0,0);nl++;
+        // parking spaces on the same grid the lot paint uses (2.7 m wide, two rows per 18 m), about two-thirds full on game day
+        let e0=1e9,e1=-1e9,n0=1e9,n1=-1e9;for(let i=0;i<inr.length;i+=2){const e=inr[i]*GE.x+inr[i+1]*GE.z,n=inr[i]*GN.x+inr[i+1]*GN.z;e0=Math.min(e0,e);e1=Math.max(e1,e);n0=Math.min(n0,n);n1=Math.max(n1,n)}
+        const ryA=Math.atan2(GN.x,GN.z);
+        for(let rb=Math.floor(n0/18)*18;rb<n1;rb+=18)for(const [dn,ry] of [[2.75,ryA],[8.25,ryA+Math.PI]])for(let e=Math.floor(e0/2.7)*2.7+1.35;e<e1;e+=2.7){if(R2()>(LOW?.3:.42))continue;
+          const n=rb+dn,x=e*GE.x+n*GN.x,z=e*GE.z+n*GN.z;if(!inside(x,z,inr)||!clear(x,z,2.5)||(inr===r&&ringDist(x,z,r)<5))continue;const ch2=chunkAt(x,z);(ch2.cars||(ch2.cars=[])).push(x,z,ry+(R2()-.5)*.06);ncar++}
+        continue}
+      cap(lw,inr,[],.175,lwc,0,0);nl++;
       const want=Math.min(70,Math.round(Ab*(1-cov*1.8)/420));let tries=0,got=0;
       while(got<want&&tries++<want*6){const x=x0+R2()*(x1-x0),z=z0+R2()*(z1-z0);if(!inside(x,z,inr)||!clear(x,z,4))continue;
         if(R2()<.3&&Math.abs(((x-c.x)*Math.cos(GA)-(z-c.z)*Math.sin(GA)))<4)continue;  // leave a path through the middle
         chunkAt(x,z).trees.push(x,z,14+(R2()*26|0));got++;nt++}}
-    if(nl){const g=lw.geo();g.deleteAttribute('bk');const m=new T.Mesh(g,PKM);m.receiveShadow=true;m.name='lawns';m.matrixAutoUpdate=false;w.group.add(m)}
-    console.log('lawns',nl,'extra trees',nt)}
+    if(nl&&!LOTS){const g=lw.geo();g.deleteAttribute('bk');const m=new T.Mesh(g,PKM);m.receiveShadow=true;m.name='lawns';m.matrixAutoUpdate=false;w.group.add(m)}
+    if(nl&&LOTS){const g=lotG.geo();g.deleteAttribute('bk');const m=new T.Mesh(g,LOTM);m.receiveShadow=true;m.name='lots';m.matrixAutoUpdate=false;w.group.add(m)}
+    console.log('open blocks',nl,'extra trees',nt,'parked cars',ncar)}
   const wt=new GB(),wc=lc('#ffffff');for(const p of d.water){let r=dec(p[1]);if(r.length<6)continue;if(area(r)>0)r=rev(r);const holes=p.slice(2).map(dec).filter(x=>x.length>=6).map(x=>area(x)<0?rev(x):x);cap(wt,r,holes,.2,wc,0,0)}
   {const g=wt.geo();g.deleteAttribute('color');g.deleteAttribute('bk');const m=new T.Mesh(g,WTM);m.receiveShadow=true;m.matrixAutoUpdate=false;w.group.add(m)}
   prog(.82);await tick();
@@ -402,14 +419,27 @@ async function build(w,d,prog){
       for(const [arr,geo,nm,hh,s] of [[ac,ACORNG,'Street lamp',4.8,.45],[cb,LIGHTG,'Street light',8.6,.5]]){if(!arr.length)continue;const m=arr.length/2,im=new T.InstancedMesh(geo,LTM,m);im.castShadow=!LOW;
         for(let k=0;k<m;k++){const x=arr[k*2],z=arr[k*2+1],ry=Math.round(r()*4)*Math.PI/2+GA;Q.setFromAxisAngle(Y,ry);M4.compose(V.set(x,0,z),Q,S.set(1,1,1));im.setMatrixAt(k,M4);
           addItem({t:2,ch:ch.i,x,z,s,h:hh,name:nm,mesh:im,ii:k,ry,sx:1,sy:1})}
-        im.instanceMatrix.needsUpdate=true;computeInstBounds(im,ch);w.group.add(im);(ch.lmesh||(ch.lmesh=[])).push(im)}}}
+        im.instanceMatrix.needsUpdate=true;computeInstBounds(im,ch);w.group.add(im);(ch.lmesh||(ch.lmesh=[])).push(im)}}
+    if(ch.cars&&ch.cars.length){const n=ch.cars.length/3,im=new T.InstancedMesh(CARG,LTM,n),r=RNG(ch.i*53+11);im.castShadow=false;
+      const CC=['#f2f2f2','#1d1f22','#9ea4aa','#5b6066','#b8202a','#1f4e8c','#004c54','#e8e2d0','#3c5a3a','#c9c2b5'].map(c=>new T.Color(c));
+      for(let k=0;k<n;k++){const x=ch.cars[k*3],z=ch.cars[k*3+1],ry=ch.cars[k*3+2];Q.setFromAxisAngle(Y,ry);M4.compose(V.set(x,0,z),Q,S.set(1,1,1));im.setMatrixAt(k,M4);im.setColorAt(k,CC[(r()*CC.length)|0]);
+        addItem({t:2,ch:ch.i,x,z,s:2,h:1.5,name:'Parked car',mesh:im,ii:k,ry,sx:1,sy:1})}
+      im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;computeInstBounds(im,ch);w.group.add(im);ch.cmesh=im}}
   prog(.94);await tick();
 
   // ---- hand-made landmarks ----
   landmarks(w,d,special);
+  border(w);
   w.items.forEach(it=>{if(it.t===0&&it.group){(w.groups||(w.groups={}))[it.group]=(w.groups[it.group]||[]).concat(it.idx)}});
   prog(1)}
 
+// the edge of the map: a striped jersey barrier all the way round
+function border(w){const b=w.bbox,cv=document.createElement('canvas');cv.width=64;cv.height=16;const x=cv.getContext('2d');
+  x.fillStyle='#f4f1ea';x.fillRect(0,0,64,16);x.fillStyle='#e0552b';for(let i=-16;i<64;i+=16){x.beginPath();x.moveTo(i,16);x.lineTo(i+8,0);x.lineTo(i+16,0);x.lineTo(i+8,16);x.fill()}
+  const tx=new T.CanvasTexture(cv);tx.wrapS=T.RepeatWrapping;tx.encoding=T.sRGBEncoding;
+  const sides=[[b.x0,b.z0,b.x1,b.z0],[b.x1,b.z0,b.x1,b.z1],[b.x1,b.z1,b.x0,b.z1],[b.x0,b.z1,b.x0,b.z0]];
+  for(const [ax,az,bx,bz] of sides){const L=Math.hypot(bx-ax,bz-az),t=tx.clone();t.needsUpdate=true;t.repeat.set(L/3,1);
+    const m=new T.Mesh(new T.BoxGeometry(L,1.2,.7),new T.MeshStandardMaterial({map:t,roughness:.7}));m.position.set((ax+bx)/2,.6,(az+bz)/2);m.rotation.y=-Math.atan2(bz-az,bx-ax);m.receiveShadow=true;w.group.add(m)}}
 function computeInstBounds(im,ch){const g=im.geometry;im.boundingSphere=null;
   // InstancedMesh frustum culling uses the geometry's sphere; give each chunk its own copy covering the chunk
   const s=new T.Sphere(new T.Vector3(ch.cx,10,ch.cz),CH*.75+30);im.geometry=g.clone();im.geometry.boundingSphere=s}
@@ -711,7 +741,7 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
     for(const k in worlds){const o=worlds[k];if(o.group&&o!==w&&o.group.parent)o.group.parent.remove(o.group)}
     if(W!==w||!w.group.parent)E.scene.add(w.group);W=w;restore(w);
     this.name=MAPS[w.key].name;
-    E.gu.mt.value=w.mask;E.gu.mb.value.set(w.maskB[0],w.maskB[1],w.maskB[2],w.maskB[3]);
+    E.gu.mt.value=w.mask;E.gu.mb.value.set(w.maskB[0],w.maskB[1],w.maskB[2],w.maskB[3]);if(E.gu.bb){E.gu.bb.value.set(w.bbox.x0,w.bbox.z0,w.bbox.x1,w.bbox.z1);E.gu.pl.value=w.key==='sports'?1:0}
     this.area={x0:w.bbox.x0,x1:w.bbox.x1,z0:w.bbox.z0,z1:w.bbox.z1};
     // statues, sculptures and flags
     w.small.forEach((s,i)=>{let o;
@@ -725,7 +755,7 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
     if((fdT-=dt)<=0){fdT=.1;inTheWay(w,hole,R,state)}
     // chunk visibility
     const far=E.fogFar+CH,tf=Math.min(far,LOW?650:1000),lf=Math.min(far,LOW?380:600);const cx=E.camera.position.x,cz=E.camera.position.z,fx=(hole.x+cx)/2,fz=(hole.z+cz)/2;
-    for(const ch of w.chunks){const d=Math.hypot(ch.cx-fx,ch.cz-fz);if(ch.bmesh)ch.bmesh.visible=d<far;if(ch.tmesh)ch.tmesh.visible=d<tf;if(ch.lmesh)for(const m of ch.lmesh)m.visible=d<lf}
+    for(const ch of w.chunks){const d=Math.hypot(ch.cx-fx,ch.cz-fz);if(ch.bmesh)ch.bmesh.visible=d<far;if(ch.tmesh)ch.tmesh.visible=d<tf;if(ch.cmesh)ch.cmesh.visible=d<tf;if(ch.lmesh)for(const m of ch.lmesh)m.visible=d<lf}
     if(state!=='play'&&state!=='menu'&&state!=='tour')return;
     // people and cars on the real sidewalks near the hole
     if(R<45){const pr=120+R*10;for(const ch of w.chunks){if(ch.pop||!ch.curbs.length)continue;if(Math.abs(ch.cx-hole.x)<pr+CH/2&&Math.abs(ch.cz-hole.z)<pr+CH/2){populate(w,ch);break}}}
@@ -745,6 +775,7 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
   remoteObj(id){const w=W;if(!w)return null;if(id>=1e6&&id<2e6){const it=w.items[id-1e6];if(!it||it.eaten)return null;return makeFall(w,it,null)}if(id>=2e6&&id<3e6)w.pre.add(id);return null},
   landmarks(){return W?W.lm:[]},
   minTilt(){return 0},
+  _w(){return W},
   setNight(k){U.night.value=k},
   curMap(){return W?W.key:'cc'}};
 // how steeply the camera must look down to see the hole over the buildings on the camera's side
