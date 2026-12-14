@@ -75,7 +75,8 @@ function style(h,A,name,r){
 const pick=(a,r)=>a[Math.floor(r()*a.length)];
 function genericName(h,A,k,spire){if(spire&&A<1500&&h<30)return'Church';if(k===0&&A<320)return h<7?'Garage':'Rowhouse';if(A>2800&&h<22)return'Warehouse';
   if(h<14)return'Shop';if(h<30)return'Apartment building';if(h<80)return'Office building';if(h<150)return'Office tower';return'Skyscraper'}
-const sizeOf=(A,h)=>Math.max(1.5,Math.sqrt(A/Math.PI)*.85+Math.min(h,300)*.04);
+// how big a hole a building needs: its area, but a very long building needs a longer hole, and a tall one a bit more
+const sizeOf=(A,h,br)=>Math.max(1.5,Math.max(Math.sqrt(A/Math.PI)*.85,(br||0)*.45)+Math.min(h,300)*.04);
 
 // one building into a writer: walls, roof, crown/spire from the real maximum height, a rooftop plant room on big flat roofs
 function building(gb,outer,holes,h,mh,st,vr){
@@ -131,20 +132,23 @@ const BCODE=`
   else if(abs(wn.y)<.5&&k<4.5||k>4.5&&abs(wn.y)<.5){
     vec2 tg=normalize(vec2(-wn.z,wn.x));float u=dot(vWP.xz,tg)+vr*.73;
     float fh=k<.5?3.3:k<1.5?3.7:k<2.5?3.9:5.4,pw=k<.5?2.2:k<1.5?2.8:k<2.5?1.55:4.2;
-    vec2 g=vec2(u/pw,y/fh),f=fract(g),id=floor(g);float win=0.;
-    if(k<.5)win=step(.24,f.x)*step(f.x,.76)*step(.3,f.y)*step(f.y,.86);
-    else if(k<1.5){win=step(.16,f.x)*step(f.x,.84)*step(.26,f.y)*step(f.y,.86);if(id.y<.5)win=step(.06,f.x)*step(f.x,.94)*step(.04,f.y)*step(f.y,.82);}
-    else if(k<2.5){win=step(.17,f.y)*step(.045,f.x);col=col*.9;}
-    else win=step(.3,f.x)*step(f.x,.7)*step(.18,f.y)*step(f.y,.8);
-    win*=step(.6,y);if(k>5.5){win=0.;col*=.95+.05*step(.1,fract(y/1.35));}
-    vec2 fw=fwidth(g);float fa=clamp(1.6-max(fw.x,fw.y)*2.2,0.,1.);win=mix(.32,win,fa);
+    vec2 g=vec2(u/pw,y/fh),f=fract(g),id=floor(g),fw=max(fwidth(g),vec2(.002));float win=0.;
+    // window edges are filtered over a pixel so walls do not shimmer into stripes
+#define WX(a,b) (smoothstep(a-fw.x,a+fw.x,f.x)*(1.-smoothstep(b-fw.x,b+fw.x,f.x)))
+#define WY(a,b) (smoothstep(a-fw.y,a+fw.y,f.y)*(1.-smoothstep(b-fw.y,b+fw.y,f.y)))
+    if(k<.5)win=WX(.24,.76)*WY(.3,.86);
+    else if(k<1.5){win=WX(.16,.84)*WY(.26,.86);if(id.y<.5)win=WX(.06,.94)*WY(.04,.82);}
+    else if(k<2.5){win=smoothstep(.17-fw.y,.17+fw.y,f.y)*smoothstep(.045-fw.x,.045+fw.x,f.x);col=col*.9;}
+    else win=WX(.3,.7)*WY(.18,.8);
+    win*=step(.6,y);if(k>5.5){win=0.;col*=.95+.05*mix(.9,step(.1,fract(y/1.35)),clamp(1.-fwidth(y/1.35)*3.,0.,1.));}
+    float fa=clamp(1.3-max(fw.x,fw.y)*2.6,0.,1.);win=mix(.32,win,fa);
     float h1=hs(id+vec2(vr*.91,vr*.37));
     vec3 gl=k>1.5&&k<2.5?mix(col*.55,col*1.08,h1*.55+.2*fb(vWP.xz*.02+y*.01)):L(mix(vec3(.12,.15,.18),vec3(.32,.36,.42),mix(.45,h1,fa)));
     col=mix(col*(.9+.1*vn(vec2(u*.7,y*1.3))),gl,win);
     rough=mix(.86,.1,win);met=mix(0.,.75,win);
     emi=vec3(1.,.8,.5)*win*step(.55,hs(id*1.31+vr))*night*1.2;}
   col*=.66+.34*smoothstep(0.,7.,y);`;
-let GHOSTZ,LOTM,CARG=null,GHOST,BMAT,BMATF,SWM,PKM,WTM,MKM,TRM,TRMF,LTM,FLM,mats=false;
+let GHOSTZ,LOTM,CARG=null,GHOST,BMAT,BMATF,SWM,PKM,WTM,MKM,TRM,TRMF,LTM,CARM,FLM,mats=false;
 function makeMats(){if(mats)return;mats=true;
   U.seeH.value=new T.Vector4(0,0,1,0);
   const bm=(fade,key)=>patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.86,metalness:0,envMapIntensity:1.1}),
@@ -176,13 +180,15 @@ function makeMats(){if(mats)return;mats=true;
     if(vMD.y>0.&&fract(vMD.x/vMD.y)>.5)discard;col*=.8+.25*vn(vWP.xz*2.3);`});
   LOTM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9,metalness:0}),{key:'lot',vc:true,code:`
     vec2 g=grd(vWP.xz);float ny=mod(g.y,18.),ex=mod(g.x,2.7),fe=max(fwidth(g.x),.02),ln=0.;
-    vec3 a=L(vec3(.36,.365,.375))*(.86+.1*fb(vWP.xz*.25)+.06*vn(vWP.xz*3.));
+    vec3 a=L(vec3(.29,.295,.305))*(.82+.16*fb(vWP.xz*.07)+.08*fb(vWP.xz*.6)+.05*vn(vWP.xz*3.));
     if(ny<11.){ln=max(ln,1.-smoothstep(.06,.06+fe*1.5,min(ex,2.7-ex)));ln=max(ln,1.-smoothstep(.06,.06+fe*1.5,abs(ny-5.5)));}
     ln=max(ln,1.-smoothstep(.06,.06+fe*1.5,min(abs(ny),abs(ny-11.))));
-    col=mix(a,L(vec3(.86,.85,.8)),ln*.85*clamp(1.-fe*4.,0.,1.))*col;`});
+    ln=mix(.09,ln,clamp(1.-fe*4.,0.,1.));col=mix(a,L(vec3(.86,.85,.8)),ln*.85)*col;`});
   TRM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9,metalness:0}),{key:'tr',vc:true,hole:false,code:'col*=.9+.2*vn(vWP.xz*.5+vWP.y);'});
   TRMF=new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.9});
-  LTM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.5,metalness:.3}),{key:'lt',vc:true,hole:false,code:'if(vWP.y>3.8&&col.r>.6)emi=vec3(1.,.85,.6)*night*1.6;'});}
+  LTM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.5,metalness:.3}),{key:'lt',vc:true,hole:false,code:'if(vWP.y>3.8&&col.r>.6)emi=vec3(1.,.85,.6)*night*1.6;'});
+  // parked cars have per-car colours: three r128 cannot share one material between instanced meshes with and without them
+  CARM=patch(new T.MeshStandardMaterial({vertexColors:true,flatShading:true,roughness:.5,metalness:.3}),{key:'car',vc:true,hole:false});}
 
 // a faint glass copy of a building mesh: draws only the parts cut away between the camera and the hole
 const GHOSTS=[];let fdT=0;
@@ -207,7 +213,7 @@ function ringDist(x,z,r){const n=r.length/2;let b=1e9;for(let i=0,j=n-1;i<n;j=i+
   const d=(x-ax-ex*t)**2+(z-az-ez*t)**2;if(d<b)b=d}return Math.sqrt(b)}
 function ghostOf(m,cx,cz){const g=new T.Mesh(m.geometry,GHOST);g.renderOrder=5;{const z=new T.Mesh(m.geometry,GHOSTZ);z.renderOrder=4;z.matrixAutoUpdate=false;z.castShadow=z.receiveShadow=false;g.add(z)}g.matrixAutoUpdate=false;g.castShadow=g.receiveShadow=false;g.visible=false;m.add(g);GHOSTS.push({g,m,cx,cz});return g}
 // ---------- instanced street trees and lights ----------
-let TREEG=null,LIGHTG=null,ACORNG=null;
+let TREEG=null,LIGHTG=null,ACORNG=null,LOTLG=null;
 function vcGeo(parts){const geos=[];for(const [g,c] of parts){const q=g.index?g:g;const col=lc(c),n=q.attributes.position.count,a=new Float32Array(n*3);
     for(let i=0;i<n;i++){a[i*3]=col[0];a[i*3+1]=col[1];a[i*3+2]=col[2]}q.setAttribute('color',new T.BufferAttribute(a,3));q.deleteAttribute('uv');q.deleteAttribute('normal');geos.push(q)}
   // merge indexed geometries
@@ -225,6 +231,8 @@ function unitGeos(){if(!CARG){const b=(w,h,d,x,y,z)=>{const g=new T.BoxGeometry(
   const pole='#2a2f2d';
   LIGHTG=vcGeo([[cy(.09,.13,8.6,4.3,6),pole],[(()=>{const g=new T.BoxGeometry(2.2,.12,.12);g.translate(1.05,8.45,0);return g})(),pole],
     [(()=>{const g=new T.BoxGeometry(.75,.22,.38);g.translate(2.1,8.36,0);return g})(),'#3c4246'],[(()=>{const g=new T.BoxGeometry(.6,.06,.3);g.translate(2.1,8.23,0);return g})(),'#fff5d8']]);
+  {const bx=(w,h,d,x,y)=>{const g=new T.BoxGeometry(w,h,d);g.translate(x,y,0);return g};
+   LOTLG=vcGeo([[cy(.16,.26,16,8,6),'#8d9296'],[bx(3.6,.18,.18,0,15.85),'#8d9296'],[bx(.95,.32,.6,-1.45,15.65),'#3c4246'],[bx(.95,.32,.6,1.45,15.65),'#3c4246'],[bx(.8,.06,.5,-1.45,15.46),'#fff5d8'],[bx(.8,.06,.5,1.45,15.46),'#fff5d8']])}
   ACORNG=vcGeo([[cy(.08,.12,4.2,2.1,6),'#1d2021'],[cy(.15,.15,.3,.15,8),'#1d2021'],[sp(.27,0,4.55,0,1.35,8),'#fff4d6'],[(()=>{const g=new T.ConeGeometry(.24,.3,8);g.translate(0,4.98,0);return g})(),'#1d2021']])}
 
 // ---------- flags of the world on the Benjamin Franklin Parkway ----------
@@ -329,7 +337,10 @@ async function build(w,d,prog){
 
   // ---- buildings ----
   const skip=new Set(),gone=new Set();const special={};
-  d.b.forEach((b,bi)=>{const nm=b[2]>=0?N[b[2]]:'';if(nm==='City Hall'||nm==='Lincoln Financial Field'){skip.add(bi);(special[nm]||(special[nm]=[])).push(bi)}else if(nm==='Liberty Bell Pavilion')gone.add(bi)});  // the 1976 pavilion was torn down in 2006: the bell stands in the open here
+  const CBP=GEO(39.90610,-75.16650);
+  d.b.forEach((b,bi)=>{const nm=b[2]>=0?N[b[2]]:'';if(nm==='City Hall'||nm==='Lincoln Financial Field'||nm==='Wells Fargo Center'&&w.key==='sports'){skip.add(bi);(special[nm]||(special[nm]=[])).push(bi)}else if(nm==='Liberty Bell Pavilion')gone.add(bi);
+    // the ballpark comes in the data as a blob and a dozen 41 m columns: it is modelled by hand instead
+    else if(w.key==='sports'&&b[0]===411&&b[1]===740){const r0=dec(b[3]);if(r0.length>=6){const c0=cen(r0);if(Math.hypot(c0.x-CBP.x,c0.z-CBP.z)<240){skip.add(bi);(special.CBP||(special.CBP=[])).push(bi)}}}});  // the 1976 pavilion was torn down in 2006: the bell stands in the open here
   // buildings the data leaves unnamed but everybody knows
   const nameAt=[[GEO(39.95330,-75.15905),'Reading Terminal Market'],[GEO(39.95190,-75.14200),"Elfreth's Alley"],[GEO(39.95055,-75.14620),'Betsy Ross House']];
   const renamed={};
@@ -338,7 +349,7 @@ async function build(w,d,prog){
   for(let bi=0;bi<d.b.length;bi++){
     if(bi%2500===0){prog(bi/d.b.length*.7);await tick()}
     if(gone.has(bi))continue;
-    if(skip.has(bi)){const r0=dec(d.b[bi][3]);if(r0.length>=6){const c0=cen(r0);addFp(c0.x,c0.z,Math.abs(area(r0)))}continue}const b=d.b[bi];
+    if(skip.has(bi)){const r0=dec(d.b[bi][3]);if(r0.length>=6){const c0=cen(r0);addFp(c0.x,c0.z,(w.key==='sports'?-1:1)*Math.abs(area(r0)))}continue}const b=d.b[bi];
     let outer=dec(b[3]);if(outer.length<6)continue;let A=area(outer);if(A>0)outer=rev(outer);A=Math.abs(A);
     const holes=[];for(let k=4;k<b.length;k++){let hr=dec(b[k]);if(hr.length<6)continue;if(area(hr)<0)hr=rev(hr);holes.push(hr)}
     let h=b[0]/10,mh=b[1]/10;let name=renamed[bi]||(b[2]>=0?N[b[2]]:'');
@@ -357,9 +368,10 @@ async function build(w,d,prog){
       const top=outer.slice();for(let i=1;i<top.length;i+=2);
       walls(gb,outer,up,up+h,st.w,st.k,vr);for(const r of holes)walls(gb,r,up,up+h,st.w,st.k,vr);cap(gb,outer,holes,up+h,st.r,3,vr);h+=up}
     else building(gb,outer,holes,h,mh,st,vr);
-    const s=name==='Reading Terminal Market'?44:sizeOf(A,h);
+    let br=0;for(let i=0;i<outer.length;i+=2)br=Math.max(br,Math.hypot(outer[i]-c.x,outer[i+1]-c.z));
+    const s=name==='Reading Terminal Market'?44:sizeOf(A,h,br);
     const it=addItem({t:0,ch:ch.i,x:c.x,z:c.z,s,h:Math.max(h,mh*.6),name:name||genericName(h,A,st.k,mh>h+6),named:!!name,v0,vn:gb.n-v0,i0,in:gb.i.length-i0});
-    {let br=0;for(let i=0;i<outer.length;i+=2)br=Math.max(br,Math.hypot(outer[i]-c.x,outer[i+1]-c.z));it.ring=outer;it.br=br}
+    it.ring=outer;it.br=br;
     if(/Boat ?Club|Barge Club|Rowing Association|Boathouse Row/i.test(name))it.group='Boathouse Row'}
   prog(.72);await tick();
   for(const ch of w.chunks){if(!ch.gb)continue;const g=ch.gb.geo();ch.gb=null;{const a=new T.BufferAttribute(new Uint8Array(g.attributes.position.count),1,true);a.usage=T.DynamicDrawUsage;g.setAttribute('fd',a)}const m=new T.Mesh(g,BMAT);m.castShadow=m.receiveShadow=true;m.matrixAutoUpdate=false;w.group.add(m);ch.bmesh=m;ch.ghost=ghostOf(m,ch.cx,ch.cz)}
@@ -377,22 +389,33 @@ async function build(w,d,prog){
   gm(pk,PKM,'parks');
   // ---- open blocks (Independence Mall, plazas, empty lots): a lawn inside the sidewalk, with trees ----
   {const lw=new GB(),lwc=lc('#ffffff'),lotG=new GB(),LOTS=w.key==='sports',lawnR=[];let nl=0,nt=0,ncar=0;const R2=RNG(4242);
+    const VEN=LOTS?[GEO(39.90080,-75.16750),GEO(39.90610,-75.16650),GEO(39.90120,-75.17200)]:[];w.ven=VEN;
     for(const ch of w.chunks)for(const r of ch.curbs){const Ab=-area(r);if(Ab<1800||Ab>(LOTS?8e5:2.5e5))continue;
       let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<r.length;i+=2){x0=Math.min(x0,r[i]);x1=Math.max(x1,r[i]);z0=Math.min(z0,r[i+1]);z1=Math.max(z1,r[i+1])}
       const near=[];let cov=0;
       for(let gx=Math.floor(x0/CELL)-1;gx<=Math.floor(x1/CELL)+1;gx++)for(let gz=Math.floor(z0/CELL)-1;gz<=Math.floor(z1/CELL)+1;gz++){const a=bfp.get((gx+600)*4096+(gz+600));if(!a)continue;
-        for(let i=0;i<a.length;i+=3){near.push(a[i],a[i+1],a[i+2]);if(inside(a[i],a[i+1],r))cov+=a[i+2]}}
+        for(let i=0;i<a.length;i+=3){near.push(a[i],a[i+1],Math.abs(a[i+2]));if(inside(a[i],a[i+1],r))cov+=Math.max(0,a[i+2])}}
       cov/=Ab;if(cov>.42)continue;
       const c=cen(r);if(w.parks.some(p=>inside(c.x,c.z,p.r)))continue;
       const k=Math.max(.55,1-6/Math.sqrt(Ab/Math.PI));let inr=scaleRing(r,c,k),ok=true;for(let i=0;i<inr.length;i+=2)if(!inside(inr[i],inr[i+1],r)){ok=false;break}
       if(!ok&&LOTS){inr=r;ok=true}
       if(!ok)continue;const clear=(x,z,m)=>{for(let i=0;i<near.length;i+=3){const rr=Math.sqrt(near[i+2]/Math.PI)*1.15+m;if((x-near[i])**2+(z-near[i+1])**2<rr*rr)return false}return true};
       if(LOTS){cap(lotG,inr,[],.175,lwc,0,0);nl++;lawnR.push({name:'',r:inr,c,A:Ab,lot:true});
+        // a planting strip with trees round the edge of the lot
+        const n0r=inr.length/2,planted=[];for(let i=0;i<n0r;i++){const j=(i+1)%n0r,ax=inr[i*2],az=inr[i*2+1],ex=inr[j*2]-ax,ez=inr[j*2+1]-az,el=Math.hypot(ex,ez);if(el<20)continue;const qx=ex/el,qz=ez/el;
+          for(let t=8;t<el-8;t+=14+R2()*6){let px=ax+qx*t-qz*2.4,pz=az+qz*t+qx*2.4;if(!inside(px,pz,inr)){px=ax+qx*t+qz*2.4;pz=az+qz*t-qx*2.4}if(!inside(px,pz,inr)||!clear(px,pz,3))continue;chunkAt(px,pz).trees.push(px,pz,12+(R2()*14|0));planted.push(px,pz);nt++}}
         // parking spaces on the same grid the lot paint uses (2.7 m wide, two rows per 18 m), about two-thirds full on game day
         let e0=1e9,e1=-1e9,n0=1e9,n1=-1e9;for(let i=0;i<inr.length;i+=2){const e=inr[i]*GE.x+inr[i+1]*GE.z,n=inr[i]*GN.x+inr[i+1]*GN.z;e0=Math.min(e0,e);e1=Math.max(e1,e);n0=Math.min(n0,n);n1=Math.max(n1,n)}
         const ryA=Math.atan2(GN.x,GN.z);
-        for(let rb=Math.floor(n0/18)*18;rb<n1;rb+=18)for(const [dn,ry] of [[2.75,ryA],[8.25,ryA+Math.PI]])for(let e=Math.floor(e0/2.7)*2.7+1.35;e<e1;e+=2.7){if(R2()>(LOW?.3:.42))continue;
-          const n=rb+dn,x=e*GE.x+n*GN.x,z=e*GE.z+n*GN.z;if(!inside(x,z,inr)||!clear(x,z,2.5)||(inr===r&&ringDist(x,z,r)<5))continue;const ch2=chunkAt(x,z);(ch2.cars||(ch2.cars=[])).push(x,z,ry+(R2()-.5)*.06);ncar++}
+        // tall lot lights between back-to-back rows, every third row, 45 m apart
+        for(let rb=Math.floor(n0/18)*18;rb<n1;rb+=18){if(Math.round(rb/18)%3)continue;for(let e=Math.floor(e0/45)*45+22.5;e<e1;e+=45){const n=rb+5.5,x=e*GE.x+n*GN.x,z=e*GE.z+n*GN.z;
+          if(!inside(x,z,inr)||!clear(x,z,3)||ringDist(x,z,inr)<6)continue;const ch2=chunkAt(x,z);(ch2.plights||(ch2.plights=[])).push(x,z)}}
+        // game day: the lots next to the stadiums are busy, the far ones mostly empty
+        for(let rb=Math.floor(n0/18)*18;rb<n1;rb+=18)for(const [dn,ry] of [[2.75,ryA],[8.25,ryA+Math.PI]])for(let e=Math.floor(e0/2.7)*2.7+1.35;e<e1;e+=2.7){
+          const n=rb+dn,x=e*GE.x+n*GN.x,z=e*GE.z+n*GN.z;let dv=1e9;for(const v of VEN)dv=Math.min(dv,Math.hypot(x-v.x,z-v.z));
+          if(R2()>Math.max(.02,Math.min(.36,.5-dv/650))*(LOW?.8:1))continue;
+          if(Math.round(rb/18)%3===0){const pe=((e-22.5)%45+45)%45;if(pe<2.8||pe>42.2)continue}
+          if(!inside(x,z,inr)||!clear(x,z,2.5)||ringDist(x,z,inr)<(inr===r?5:4.6))continue;const ch2=chunkAt(x,z);(ch2.cars||(ch2.cars=[])).push(x,z,ry+(R2()-.5)*.06);ncar++}
         continue}
       cap(lw,inr,[],.175,lwc,0,0);nl++;lawnR.push({name:'',r:inr,c,A:Ab});
       const want=Math.min(70,Math.round(Ab*(1-cov*1.8)/420));let tries=0,got=0;
@@ -427,10 +450,14 @@ async function build(w,d,prog){
         for(let k=0;k<m;k++){const x=arr[k*2],z=arr[k*2+1],ry=Math.round(r()*4)*Math.PI/2+GA;Q.setFromAxisAngle(Y,ry);M4.compose(V.set(x,0,z),Q,S.set(1,1,1));im.setMatrixAt(k,M4);
           addItem({t:2,ch:ch.i,x,z,s,h:hh,name:nm,mesh:im,ii:k,ry,sx:1,sy:1})}
         im.instanceMatrix.needsUpdate=true;computeInstBounds(im,ch);w.group.add(im);(ch.lmesh||(ch.lmesh=[])).push(im)}}
-    if(ch.cars&&ch.cars.length){const n=ch.cars.length/3,im=new T.InstancedMesh(CARG,LTM,n),r=RNG(ch.i*53+11);im.castShadow=false;
+    if(ch.plights&&ch.plights.length){const m=ch.plights.length/2,im=new T.InstancedMesh(LOTLG,LTM,m),r=RNG(ch.i*29+5);im.castShadow=!LOW;
+      for(let k=0;k<m;k++){const x=ch.plights[k*2],z=ch.plights[k*2+1],ry=GA+Math.atan2(GN.x,GN.z)*0;Q.setFromAxisAngle(Y,Math.atan2(GE.x,GE.z));M4.compose(V.set(x,0,z),Q,S.set(1,1,1));im.setMatrixAt(k,M4);
+        addItem({t:2,ch:ch.i,x,z,s:.6,h:16,name:'Lot light',mesh:im,ii:k,ry:Math.atan2(GE.x,GE.z),sx:1,sy:1})}
+      im.instanceMatrix.needsUpdate=true;computeInstBounds(im,ch);w.group.add(im);(ch.lmesh||(ch.lmesh=[])).push(im)}
+    if(ch.cars&&ch.cars.length){const n=ch.cars.length/3,im=new T.InstancedMesh(CARG,CARM,n),r=RNG(ch.i*53+11);im.castShadow=false;
       const CC=['#f2f2f2','#1d1f22','#9ea4aa','#5b6066','#b8202a','#1f4e8c','#004c54','#e8e2d0','#3c5a3a','#c9c2b5'].map(c=>new T.Color(c));
       for(let k=0;k<n;k++){const x=ch.cars[k*3],z=ch.cars[k*3+1],ry=ch.cars[k*3+2];Q.setFromAxisAngle(Y,ry);M4.compose(V.set(x,0,z),Q,S.set(1,1,1));im.setMatrixAt(k,M4);im.setColorAt(k,CC[(r()*CC.length)|0]);
-        addItem({t:2,ch:ch.i,x,z,s:2,h:1.5,name:'Parked car',mesh:im,ii:k,ry,sx:1,sy:1})}
+        addItem({t:2,ch:ch.i,x,z,s:1.95,h:1.5,name:'Parked car',mesh:im,ii:k,ry,sx:1,sy:1})}
       im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;computeInstBounds(im,ch);w.group.add(im);ch.cmesh=im}}
   prog(.94);await tick();
 
@@ -502,7 +529,7 @@ function landmarks(w,d,special){
     let outer=dec(best[3]);if(area(outer)>0)outer=rev(outer);const holes=best.slice(4).map(dec).filter(r=>r.length>=6).map(r=>area(r)<0?rev(r):r);
     const c=cen(outer);let nmax=-1e9;for(let i=0;i<outer.length;i+=2)nmax=Math.max(nmax,(outer[i]-c.x)*GN.x+(outer[i+1]-c.z)*GN.z);
     const tx=c.x+GN.x*(nmax-17),tz=c.z+GN.z*(nmax-17);
-    custom(w,{name:'City Hall',x:c.x,z:c.z,s:95,h:167,goal:1,make:()=>{
+    const chIt=custom(w,{name:'City Hall',x:c.x,z:c.z,s:95,h:167,goal:1,make:()=>{
       const gb=new GB(),stone=lc('#d8ccb4'),slate=lc('#59616b'),loc=r=>{const q=r.slice();for(let i=0;i<q.length;i+=2){q[i]-=c.x;q[i+1]-=c.z}return q};
       const o=loc(outer),hs=holes.map(loc),O={x:0,z:0};
       walls(gb,o,0,36,stone,5,40);for(const r of hs)walls(gb,r,0,36,stone,5,40);
@@ -521,7 +548,7 @@ function landmarks(w,d,special){
         beam(br,lx+.3,154.5,lz,lx+GE.x*2.4+GN.x*.6,154.8,lz+GE.z*2.4+GN.z*.6,.4)];
       const tm=meshOf(P,'cityhall-top');TB.add(tm);
       // the four corner pavilions of the mansard
-      return TB}});}
+      return TB}});solid(chIt,outer)}
 
   // Independence Hall's steeple, the Liberty Bell in its pavilion
   const ih=w.names['Independence Hall'];if(ih){const it=w.items[ih[0]],sx=it.x-GN.x*14,sz=it.z-GN.z*14;
@@ -552,6 +579,8 @@ function landmarks(w,d,special){
 
   if(w.key==='cc')bridge(w);
   if(special['Lincoln Financial Field'])linc(w,d,special['Lincoln Financial Field']);
+  if(special['Wells Fargo Center'])arena(w,d,special['Wells Fargo Center']);
+  if(special.CBP)ballpark(w,d,special.CBP);
   // landmarks for sightseeing
   const nameC=n=>{const a=w.names[n];if(!a)return null;const it=w.items[a[0]];return{x:it.x,z:it.z}};
   const parkC=n=>{const p=w.parks.filter(q=>q.name===n).sort((a,b)=>b.A-a.A)[0];return p?p.c:null};
@@ -619,7 +648,7 @@ function linc(w,d,ids){
   const ang=.5*Math.atan2(2*sxz,sxx-szz),ux=Math.cos(ang),uz=Math.sin(ang);let hu=0,hv=0;for(let i=0;i<pts.length;i+=2){const dx=pts[i]-mx,dz=pts[i+1]-mz;hu=Math.max(hu,Math.abs(dx*ux+dz*uz));hv=Math.max(hv,Math.abs(-dx*uz+dz*ux))}
   let lx=ux,lz=uz;if(hv>hu){const t=hu;hu=hv;hv=t;lx=-uz;lz=ux}
   const rot=Math.atan2(-lz,lx);  // turns the model's long (x) axis onto the stadium's long axis
-  custom(w,{name:'Lincoln Financial Field',x:mx,z:mz,s:100,h:60,goal:1,make:()=>{
+  const lincIt=custom(w,{name:'Lincoln Financial Field',x:mx,z:mz,s:100,h:60,goal:1,make:()=>{
     const G=new T.Group();G.rotation.y=rot;
     const gb=new GB(),green=lc('#0b5560'),green2=lc('#09474f'),silver=lc('#b9c0c4'),glass=lc('#7f9aa6'),conc=lc('#a9a49a');
     const rr=(a,b,r)=>{const q=[];const seg=6;const cs=[[a-r,b-r,0],[-(a-r),b-r,Math.PI/2],[-(a-r),-(b-r),Math.PI],[a-r,-(b-r),Math.PI*1.5]];for(const [cx,cz,a0] of cs)for(let i=0;i<=seg;i++){const t=a0+i/seg*Math.PI/2;q.push(cx+Math.cos(t)*r,cz+Math.sin(t)*r)}return q};
@@ -635,8 +664,8 @@ function linc(w,d,ids){
     {let i2=rr(Math.min(112,A0-2),Math.min(88,B0-2),34);if(area(i2)>0)i2=rev(i2);cap(gb,o,[rev(i2)],46,conc,3,0)}
     const bm=new T.Mesh(gb.geo(),BMAT);bm.castShadow=bm.receiveShadow=true;G.add(bm);
     // field
-    const f=new T.Mesh(new T.PlaneGeometry(130*.9144,65*.9144),new T.MeshStandardMaterial({map:fieldTex(),roughness:.9}));f.rotation.x=-Math.PI/2;f.position.y=.4;f.receiveShadow=true;G.add(f);
-    const apron=new T.Mesh(new T.PlaneGeometry(136,80),new T.MeshStandardMaterial({color:0x2a5e27,roughness:1}));apron.rotation.x=-Math.PI/2;apron.position.y=.35;G.add(apron);
+    const f=new T.Mesh(new T.PlaneGeometry(130*.9144,65*.9144),patch(new T.MeshStandardMaterial({map:fieldTex(),roughness:.9}),{key:'field'}));f.rotation.x=-Math.PI/2;f.position.y=.4;f.receiveShadow=true;G.add(f);
+    const apron=new T.Mesh(new T.PlaneGeometry(136,80),patch(new T.MeshStandardMaterial({color:0x2a5e27,roughness:1}),{key:'apron'}));apron.rotation.x=-Math.PI/2;apron.position.y=.35;G.add(apron);
     // the wing canopies over both sidelines, curling up toward the end zones
     const P=[];for(const sgn of [-1,1])for(let u=-100;u<100;u+=10){const y0=50+10*Math.pow(Math.abs(u)/100,2),y1=50+10*Math.pow(Math.abs(u+10)/100,2);
       P.push(PM('box','#e7ecef',mtx(u+5,(y0+y1)/2,sgn*(B0-22),10.6,1.2,40,0,0,Math.atan2(y1-y0,10))));
@@ -644,11 +673,90 @@ function linc(w,d,ids){
     // end-zone video boards and light rings
     for(const sgn of [-1,1]){P.push(bx_('#1a1d20',3,16,46,sgn*(A0-30),40,0),bx_('#004c54',.6,12,42,sgn*(A0-31.8),40,0),bx_('#a5acaf',4,26,4,sgn*(A0-30),13,-18),bx_('#a5acaf',4,26,4,sgn*(A0-30),13,18))}
     G.add(meshOf(P,'linc-roof'));return G}});
-  w.names['Lincoln Financial Field']=[w.items.length-1]}
+  w.names['Lincoln Financial Field']=[w.items.length-1];
+  {const rr0=(a,b,r)=>{const q=[];const cs=[[a-r,b-r,0],[-(a-r),b-r,Math.PI/2],[-(a-r),-(b-r),Math.PI],[a-r,-(b-r),Math.PI*1.5]];for(const [cx,cz,a0] of cs)for(let i=0;i<=6;i++){const t=a0+i/6*Math.PI/2;q.push(cx+Math.cos(t)*r,cz+Math.sin(t)*r)}return q};
+   const o=rr0(hu*.97,hv*.97,40),cr=Math.cos(rot),sr=Math.sin(rot),wr=[];for(let i=0;i<o.length;i+=2)wr.push(mx+o[i]*cr+o[i+1]*sr,mz-o[i]*sr+o[i+1]*cr);solid(lincIt,wr)}}
+// a hand-made landmark is solid (the hole slides along its walls) until the hole can swallow it
+function solid(it,ring){if(!it||!ring||ring.length<6)return;let r=ring;if(area(r)>0)r=rev(r);let br=0;for(let i=0;i<r.length;i+=2)br=Math.max(br,Math.hypot(r[i]-it.x,r[i+1]-it.z));it.ring=r;it.br=br}
+
+// Wells Fargo Center: dark glass at street level, pale panels above with a dark band, a stepped flat roof
+function arena(w,d,ids){let best=null,ba=0;for(const bi of ids){const r=dec(d.b[bi][3]);if(r.length<6)continue;const a=Math.abs(area(r));if(a>ba){ba=a;best=r}}if(!best)return;
+  let outer=best;if(area(outer)>0)outer=rev(outer);const c=cen(outer),loc=outer.map((v,i)=>i%2?v-c.z:v-c.x),O={x:0,z:0};
+  const it=custom(w,{name:'Wells Fargo Center',x:c.x,z:c.z,s:72,h:32,make:()=>{const gb=new GB();
+    walls(gb,loc,0,9,lc('#3a5563'),2,11);
+    const up=scaleRing(loc,O,.985);walls(gb,up,9,27,lc('#d9dcde'),6,11);
+    walls(gb,scaleRing(loc,O,.99),17.5,20.5,lc('#26303a'),6,12);
+    const rf=scaleRing(loc,O,.93);cap(gb,up,[],27,lc('#a7acaf'),3,11);walls(gb,rf,27,31,lc('#c9cdd0'),6,11);cap(gb,rf,[],31,lc('#80878c'),3,11);
+    const m=new T.Mesh(gb.geo(),BMAT);m.castShadow=m.receiveShadow=true;return m}});
+  solid(it,outer)}
+
+// Citizens Bank Park: green seats in a brick and stone bowl around the infield, low outfield stands, the big board in left,
+// the Liberty Bell sign in right-center, light towers, and the Center City skyline beyond center field
+let BPTEX=null;
+function ballparkTex(){if(BPTEX)return BPTEX;const S=1024,cv=document.createElement('canvas');cv.width=cv.height=S;const x=cv.getContext('2d');
+  // the canvas covers local a in [-135,135] (toward right field +) and b in [-40,230] (toward center field +)
+  const px=(a,b)=>[(a+135)/270*S,(230-b)/270*S],sc=S/270;
+  const fence=[];for(let i=0;i<=40;i++){const f=-Math.PI/4+i/40*Math.PI/2,r=101+21*Math.pow(Math.cos(f*2),1.4);fence.push([Math.sin(f)*r,Math.cos(f)*r])}
+  const field=[...fence,[71+10,71-24],[14,-14-8],[0,-22],[-14,-14-8],[-71-10,71-24]];
+  x.clearRect(0,0,S,S);x.beginPath();field.forEach((q,i)=>{const p=px(q[0],q[1]);i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1])});x.closePath();
+  x.fillStyle='#3d7a30';x.fill();x.save();x.clip();
+  for(let i=-12;i<30;i++){x.fillStyle=i%2?'rgba(255,255,255,.06)':'rgba(0,0,0,.05)';const p=px(-140,i*9),q=px(140,i*9+9);x.fillRect(0,q[1],S,p[1]-q[1])}
+  // warning track
+  x.strokeStyle='#a56f45';x.lineWidth=4.5*sc;x.beginPath();fence.forEach((q,i)=>{const p=px(q[0]*.975,q[1]*.975);i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1])});x.stroke();
+  // infield dirt: the arc behind the bases, the base paths, home circle, mound
+  const dirt='#b07a4c';x.fillStyle=dirt;x.beginPath();{const c=px(0,18.4);x.moveTo(...px(0,0));for(let i=0;i<=24;i++){const f=-Math.PI/4+i/24*Math.PI/2;x.lineTo(...px(Math.sin(f)*29,Math.cos(f)*29))}x.closePath();x.fill()}
+  x.fillStyle='#3d7a30';x.beginPath();x.moveTo(...px(0,1.5));x.lineTo(...px(17.5,19.4));x.lineTo(...px(0,37.3));x.lineTo(...px(-17.5,19.4));x.closePath();x.fill();
+  x.fillStyle=dirt;for(const [a,b,r] of [[0,0,4],[0,18.4,2.8],[19.4,19.4,1.8],[-19.4,19.4,1.8],[0,38.8,1.8]]){const p=px(a,b);x.beginPath();x.arc(p[0],p[1],r*sc,0,7);x.fill()}
+  x.fillStyle='#fff';for(const [a,b] of [[19.4,19.4],[-19.4,19.4],[0,38.8]]){const p=px(a,b);x.fillRect(p[0]-.5*sc,p[1]-.5*sc,sc,sc)}
+  x.strokeStyle='#fff';x.lineWidth=.35*sc;for(const s of [-1,1]){x.beginPath();x.moveTo(...px(0,0));x.lineTo(...px(s*80,80));x.stroke()}
+  x.restore();BPTEX=new T.CanvasTexture(cv);BPTEX.encoding=T.sRGBEncoding;BPTEX.anisotropy=8;return BPTEX}
+function ballpark(w,d,ids){
+  const P0=GEO(39.90610,-75.16650);let best=null,bn=0;for(const bi of ids){const r=dec(d.b[bi][3]);if(r.length>bn){bn=r.length;best=r}}
+  let hx=0,hz=1;if(best){const c=cen(best),l=Math.hypot(c.x-P0.x,c.z-P0.z);if(l>5){hx=(c.x-P0.x)/l;hz=(c.z-P0.z)/l}}
+  const fx=-hx,fz=-hz,ux=-fz,uz=fx;  // f: home plate to center field; u: toward right field
+  const H={x:P0.x+hx*52,z:P0.z+hz*52},cx=H.x+fx*70,cz=H.z+fz*70;
+  const W=(a,b)=>({x:H.x+ux*a+fx*b,z:H.z+uz*a+fz*b}),Lc=(a,b)=>{const p=W(a,b);return[p.x-cx,p.z-cz]};
+  // the seating bowl follows the foul lines 14 m out and wraps behind home plate
+  const path=[],s2=Math.SQRT1_2;
+  for(let t=100;t>=0;t-=10)path.push([-t*s2-14*s2,t*s2-14*s2,-s2,-s2,t]);
+  for(let i=1;i<8;i++){const th=-Math.PI*.75+i/8*Math.PI/2;path.push([Math.cos(th)*14,Math.sin(th)*14,Math.cos(th),Math.sin(th),0])}
+  for(let t=0;t<=100;t+=10)path.push([t*s2+14*s2,t*s2-14*s2,s2,-s2,t]);
+  const fenceR=f=>101+21*Math.pow(Math.cos(f*2),1.4);
+  const ring=[];for(let i=path.length-1;i>=0;i--){const q=path[i],o=q[4]>85?26:40;const p=W(q[0]+q[2]*o,q[1]+q[3]*o);ring.push(p.x,p.z)}
+  for(let i=0;i<=12;i++){const f=-Math.PI/4+i/12*Math.PI/2,r=fenceR(f)+16;const p=W(Math.sin(f)*r,Math.cos(f)*r);ring.push(p.x,p.z)}
+  const it=custom(w,{name:'Citizens Bank Park',x:cx,z:cz,s:78,h:40,make:()=>{
+    const G=new T.Group(),gb=new GB(),seat=lc('#1f4a3c'),seat2=lc('#245746'),brick=lc('#8e3b2a'),stone=lc('#cbbd9f'),conc=lc('#b9b4aa'),glass=lc('#33424c');
+    const V=(a,b,y,c)=>{const q=Lc(a,b);return gb.v(q[0],y,q[1],c,6,0)};
+    const band=(o0,y0,o1,y1,c,c2,cut)=>{for(let i=0;i<path.length-1;i++){const A=path[i],B=path[i+1];if(cut&&(A[4]>cut||B[4]>cut))continue;const col=i%2?c:c2;
+      const a=V(A[0]+A[2]*o0,A[1]+A[3]*o0,y0,col),b=V(B[0]+B[2]*o0,B[1]+B[3]*o0,y0,col),e=V(B[0]+B[2]*o1,B[1]+B[3]*o1,y1,col),f=V(A[0]+A[2]*o1,A[1]+A[3]*o1,y1,col);gb.i.push(a,b,e,a,e,f,a,e,b,a,f,e)}};
+    band(0,1.2,20,11,seat,seat2);band(20,11,20.5,15,glass,glass,92);band(20.5,15,38,27,seat,seat2,86);band(38,27,40,27.5,stone,stone,86);
+    // facade: brick with a stone base, all the way round the back of the bowl
+    for(let i=0;i<path.length-1;i++){const A=path[i],B=path[i+1],o=Math.max(A[4],B[4])>86?20.5:40,top=o>30?27.5:15;
+      for(const [y0,y1,c] of [[0,4,stone],[4,top,brick]]){const a=V(A[0]+A[2]*o,A[1]+A[3]*o,y0,c),b=V(B[0]+B[2]*o,B[1]+B[3]*o,y0,c),e=V(B[0]+B[2]*o,B[1]+B[3]*o,y1,c),f=V(A[0]+A[2]*o,A[1]+A[3]*o,y1,c);gb.i.push(a,e,b,a,f,e,a,b,e,a,e,f)}}
+    // outfield: low stands in left and right, the wall all the way round
+    for(let i=0;i<24;i++){const f0=-Math.PI/4+i/24*Math.PI/2,f1=f0+Math.PI/48,r0=fenceR(f0),r1=fenceR(f1);const lf=f0<-.25,rf=f0>.3;
+      const P=(f,r,y,c)=>V(Math.sin(f)*r,Math.cos(f)*r,y,c);const wl=lc('#1d3b30');
+      let a=P(f0,r0,0,wl),b=P(f1,r1,0,wl),e=P(f1,r1,3.2,wl),g=P(f0,r0,3.2,wl);gb.i.push(a,b,e,a,e,g,a,e,b,a,g,e);
+      if(lf||rf){const c=i%2?seat:seat2;a=P(f0,r0+1,3.2,c);b=P(f1,r1+1,3.2,c);e=P(f1,r1+15,11,c);g=P(f0,r0+15,11,c);gb.i.push(a,b,e,a,e,g,a,e,b,a,g,e);
+        a=P(f0,r0+15,0,brick);b=P(f1,r1+15,0,brick);e=P(f1,r1+15,11,brick);g=P(f0,r0+15,11,brick);gb.i.push(a,e,b,a,g,e,a,b,e,a,e,g)}}
+    const bm=new T.Mesh(gb.geo(),BMAT);bm.castShadow=bm.receiveShadow=true;G.add(bm);
+    // the field (the hole shows through it)
+    {const pl=new T.PlaneGeometry(270,270);pl.rotateX(-Math.PI/2);const q=Lc(0,95),ang=Math.atan2(ux,uz);const m=new T.Mesh(pl,patch(new T.MeshStandardMaterial({map:ballparkTex(),alphaTest:.5,roughness:.95}),{key:'bpfield'}));
+      m.rotation.y=ang-Math.PI/2;m.position.set(q[0],.3,q[1]);m.receiveShadow=true;G.add(m)}
+    // scoreboard in left, the Liberty Bell in right-center, light towers, foul poles
+    const parts=[],at=(a,b)=>Lc(a,b),yaw=(a,b)=>{const q=Lc(a,b),h=Lc(0,0);return Math.atan2(h[0]-q[0],h[1]-q[1])};
+    {const f=-.55,r=fenceR(f)+22,a=Math.sin(f)*r,b=Math.cos(f)*r,q=at(a,b),ry=yaw(a,b);parts.push(bx_('#2b2f33',30,15,2,q[0],21,q[1],ry),bx_('#11161b',28,12,.4,q[0]+Math.sin(ry)*1.1,21,q[1]+Math.cos(ry)*1.1,ry),bx_('#8e3b2a',4,14,3,q[0],7,q[1],ry))}
+    {const f=.5,r=fenceR(f)+20,a=Math.sin(f)*r,b=Math.cos(f)*r,q=at(a,b);parts.push(cy_('#5b6066',.6,22,q[0],11,q[1]),co_('#e0b23a',3.2,5.5,q[0],25,q[1]),cy_('#e0b23a',3.6,.8,q[0],22.4,q[1]),sp_('#e0b23a',1.6,q[0],27.6,q[1]))}
+    for(const [a,b] of [[-58,10],[58,10],[-96,62],[96,62],[-60,128],[60,128]]){const q=at(a,b);parts.push(cy_('#9aa0a5',.55,44,q[0],22,q[1]),bx_('#4a4f54',9,5,1,q[0],45,q[1],yaw(a,b)),bx_('#fff5d8',8,4,.2,q[0]-Math.sin(yaw(a,b))*-.6,45,q[1]-Math.cos(yaw(a,b))*-.6,yaw(a,b)))}
+    for(const s of [-1,1]){const q=at(s*71.4,71.4);parts.push(cy_('#f2c230',.25,16,q[0],8,q[1]))}
+    G.add(meshOf(parts,'cbp-parts'));return G}});
+  solid(it,ring)}
 
 // ---------- population: people, cars, hydrants... along every real sidewalk near the hole ----------
 const lib=()=>E.api.lib;
 const SEPTA=P=>[P('box','#f2f2f2',2.6,2.4,11.5,0,1.75,0),P('box','#1f2a35',2.62,.9,11.3,0,2.15,0),P('box','#c8102e',2.64,.25,11.5,0,1.2,0),P('box','#1d4f91',2.64,.2,11.5,0,.95,0),P('box','#e8e8e8',2.4,.15,11,0,2.98,0),...[-4,3.6].flatMap(z=>[P('cyl','#1b1b1f',.95,.35,.95,-1.2,.45,z,0,0,Math.PI/2),P('cyl','#1b1b1f',.95,.35,.95,1.2,.45,z,0,0,Math.PI/2)])];
+const TENT=(P,c)=>[...[[-1,-1],[1,-1],[-1,1],[1,1]].map(([a,b])=>P('box','#e6e6e6',.07,2.4,.07,a*1.45,1.2,b*1.45)),P('box',c,3.1,.3,3.1,0,2.42,0),P('roof',c,2.9,.7,2.9,0,2.9,0,Math.PI/4)];
+const GRILL=P=>[P('cyl','#1d1f22',.6,.32,.6,0,.86,0),P('sph','#1d1f22',.6,.36,.6,0,1.03,0),P('box','#4a4a4a',.05,.75,.05,-.2,.37,0),P('box','#4a4a4a',.05,.75,.05,.2,.37,0),P('box','#4a4a4a',.05,.75,.05,0,.37,.22)];
 function populate(w,ch){if(ch.pop)return;ch.pop=1;const r=RNG(ch.i*977+5),L=lib(),api=E.api;let k=0;const base=2e6+ch.i*1000;
   const put=o=>{const id=base+k++;if(!o)return;if(w.pre.has(id)){E.kill(o);return}E.reId(o,id)};
   const P=api.P,TH=api.TH;
@@ -659,6 +767,7 @@ function populate(w,ch){if(ch.pop)return;ch.pop=1;const r=RNG(ch.i*977+5),L=lib(
       for(let t=4;t<Lr-4&&k<960;t+=6.2){const px=ax+ux*t,pz=az+uz*t,q=r();
         if(q<.36&&t>7&&t<Lr-7&&Lr>16){put(L.car(px+ox*1.25,pz+oz*1.25,ry+(r()<.5?0:Math.PI)))}
         else if(q<.38&&t>7&&t<Lr-7&&Lr>30){put(TH('SEPTA bus',5,3.2,'septa',SEPTA(P),px+ox*1.5,pz+oz*1.5,{ry}))}
+        else if(q<.415&&t>7&&t<Lr-7&&Lr>24){put((r()<.6?L.van:L.truck)(px+ox*1.35,pz+oz*1.35,ry+(r()<.5?0:Math.PI)))}
         const iq=r(),sx=px-ox*(1.2+r()*1.3),sz=pz-oz*(1.2+r()*1.3);
         if(iq<.34)put(L.person(sx,sz));
         else if(iq<.37)put(L.hydrant(px-ox*.55,pz-oz*.55));
@@ -675,10 +784,12 @@ function populate(w,ch){if(ch.pop)return;ch.pop=1;const r=RNG(ch.i*977+5),L=lib(
   const bx0=ch.cx-CH/2,bz0=ch.cz-CH/2,inBld=(x,z)=>{for(let gx=-1;gx<=1;gx++)for(let gz=-1;gz<=1;gz++){const a=w.grid.get((Math.floor(x/40)+gx+600)*4096+(Math.floor(z/40)+gz+600));if(a)for(const idx of a){const it=w.items[idx];if(it.t===0&&it.ring&&(inside(x,z,it.ring)||ringDist(x,z,it.ring)<1.5))return true}}return false};
   let kp=0;for(const pk of w.parks){if(!pk.bb){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(let i=0;i<pk.r.length;i+=2){a=Math.min(a,pk.r[i]);b=Math.min(b,pk.r[i+1]);c=Math.max(c,pk.r[i]);d=Math.max(d,pk.r[i+1])}pk.bb=[a,b,c,d]}
     const bb=pk.bb;if(bb[2]<bx0||bb[0]>bx0+CH||bb[3]<bz0||bb[1]>bz0+CH)continue;
-    const ia=Math.max(0,(Math.min(bb[2],bx0+CH)-Math.max(bb[0],bx0))*(Math.min(bb[3],bz0+CH)-Math.max(bb[1],bz0))),n=Math.min(260-kp,Math.round(ia/(pk.lot?520:170)));
+    const ia=Math.max(0,(Math.min(bb[2],bx0+CH)-Math.max(bb[0],bx0))*(Math.min(bb[3],bz0+CH)-Math.max(bb[1],bz0))),v0=w.ven&&w.ven[0],dpk=v0?Math.hypot(pk.c.x-v0.x,pk.c.z-v0.z):1e9,n=Math.min(260-kp,Math.round(ia/(pk.lot?(dpk<500?300:650):170)));
     for(let t=0;t<n*2&&kp<260&&k<990;t++){const x=Math.max(bb[0],bx0)+r()*(Math.min(bb[2],bx0+CH)-Math.max(bb[0],bx0)),z=Math.max(bb[1],bz0)+r()*(Math.min(bb[3],bz0+CH)-Math.max(bb[1],bz0));
       if(!inside(x,z,pk.r)||ringDist(x,z,pk.r)<1.2||inBld(x,z))continue;kp++;const q=r(),ry=r()*6.283;
-      if(pk.lot){if(q<.55)put(L.person(x,z));else if(q<.7)put(TH('Trash can',.4,1.2,'bigbelly',[P('box','#2f5d8a',.66,1.2,.6,0,.6,0),P('box','#d9dde0',.5,.3,.05,0,.95,.31),P('box','#1f3f60',.7,.06,.64,0,1.22,0)],x,z,{ry}));else if(q<.78){const o=L.cart(x,z);if(o)o.name='Cheesesteak stand';put(o)}else{for(let b=0;b<4;b++)put(L.person(x+(r()-.5)*3,z+(r()-.5)*3))}continue}
+      if(pk.lot){const dl=v0?Math.hypot(x-v0.x,z-v0.z):1e9;
+        if(dl<480&&q<.34){const c=pick(['#004c54','#f2f2f2','#a5acaf','#004c54','#1d1f22','#004c54'],r);put(TH('Tailgate tent',1.7,2.9,'tent'+c,TENT(P,c),x,z,{ry}));put(TH('Grill',.45,1.1,'grill',GRILL(P),x+Math.cos(ry)*2.6,z+Math.sin(ry)*2.6,{ry}));for(let b=0;b<3;b++)put(L.person(x+(r()-.5)*4,z+(r()-.5)*4));continue}
+        if(q<.55)put(L.person(x,z));else if(q<.7)put(TH('Trash can',.4,1.2,'bigbelly',[P('box','#2f5d8a',.66,1.2,.6,0,.6,0),P('box','#d9dde0',.5,.3,.05,0,.95,.31),P('box','#1f3f60',.7,.06,.64,0,1.22,0)],x,z,{ry}));else if(q<.78){const o=L.cart(x,z);if(o)o.name='Cheesesteak stand';put(o)}else{for(let b=0;b<4;b++)put(L.person(x+(r()-.5)*3,z+(r()-.5)*3))}continue}
       if(q<.42)put(L.person(x,z));
       else if(q<.58){for(let b=0;b<4;b++)put(TH('Pigeon',.16,.3,'pigeon',[P('sph','#7d8590',.22,.18,.3,0,.14,0),P('sph','#5d6670',.12,.12,.12,0,.27,.14),P('box','#d47a3a',.03,.03,.06,0,.27,.22),P('sph','#9aa3ad',.12,.1,.2,0,.17,-.14)],x+(r()-.5)*2,z+(r()-.5)*2,{}))}
       else if(q<.68)put(L.bench(x,z,ry));
@@ -711,6 +822,16 @@ function movers(w,dt,hole,R){
     const ax=c.ring[a*2],az=c.ring[a*2+1],bx=c.ring[b*2],bz=c.ring[b*2+1],dx=bx-ax,dz=bz-az,L2=Math.hypot(dx,dz)||1,m=c.o.m;
     m.position.x=ax+dx*t+dz/L2*c.off;m.position.z=az+dz*t-dx/L2*c.off;m.rotation.y=Math.atan2(dx*Math.sign(c.sp),dz*Math.sign(c.sp));c.ph+=dt*8;m.position.y=Math.abs(Math.sin(c.ph))*.05}}
 
+// ---------- start spots ----------
+// a size-1 hole has to start out in the open: inside a footprint or boxed into a courtyard it could never get out
+function blockedAt(w,x,z){const gx=Math.floor(x/40),gz=Math.floor(z/40);for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const L=w.grid.get((gx+a+600)*4096+(gz+b+600));if(!L)continue;
+  for(const i of L){const it=w.items[i];if(!it.ring||it.eaten||it.s<2||Math.hypot(x-it.x,z-it.z)>it.br+2)continue;if(inside(x,z,it.ring)||ringDist(x,z,it.ring)<1.5)return true}}return false}
+function openness(w,x,z){const st=5,R=70;if(blockedAt(w,x,z))return 0;const seen=new Set([0]),q=[0,0];let n=0,h=0;
+  while(h<q.length){const a=q[h++],b=q[h++];n++;for(const [da,db] of [[1,0],[-1,0],[0,1],[0,-1]]){const A=a+da,B=b+db,k=A*1e4+B;if(seen.has(k))continue;seen.add(k);if(Math.hypot(A,B)*st>R||blockedAt(w,x+A*st,z+B*st))continue;q.push(A,B)}}return n}
+function openStart(w,x,z){const full=Math.PI*14*14*.5;let best={x,z},bn=openness(w,x,z),tries=0;if(bn>=full)return best;
+  for(let r=8;r<=160&&tries<160;r+=8){const m=Math.max(8,Math.round(r/4));for(let i=0;i<m;i++){const a=i/m*6.283,px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;if(blockedAt(w,px,pz))continue;tries++;
+    const n=openness(w,px,pz);if(n>bn){bn=n;best={x:px,z:pz}}if(n>=full)return best}}return best}
+
 // ---------- eating the city ----------
 function makeFall(w,it,proxy){
   if(it.eaten)return null;it.eaten=1;const id=1e6+it.idx;let m,own=null;
@@ -723,7 +844,7 @@ function makeFall(w,it,proxy){
     own=new T.BufferGeometry();own.setAttribute('position',new T.BufferAttribute(P,3));own.setAttribute('color',new T.BufferAttribute(Cc,3,true));own.setAttribute('bk',new T.BufferAttribute(K,2));own.setIndex(new T.BufferAttribute(I,1));own.computeBoundingSphere();
     m=new T.Mesh(own,BMATF);m.position.set(it.x,0,it.z)}
   else if(it.t===1||it.t===2){const M=new T.Matrix4();it.mesh.getMatrixAt(it.ii,M);M.decompose(V0,Q0,S0);
-    m=new T.Mesh(it.t===1?TREEG:it.mesh.geometry,it.t===1?TRMF:LTM);m.position.copy(V0);m.quaternion.copy(Q0);m.scale.copy(S0);
+    m=new T.Mesh(it.t===1?TREEG:it.mesh.geometry,it.t===1?TRMF:it.mesh.material);m.position.copy(V0);m.quaternion.copy(Q0);m.scale.copy(S0);
     M.makeScale(0,0,0);M.setPosition(V0.x,-300,V0.z);it.mesh.setMatrixAt(it.ii,M);it.mesh.instanceMatrix.needsUpdate=true}
   else{m=it.mesh;w.group.remove(m);it.mesh=null}
   m.castShadow=true;
@@ -741,21 +862,21 @@ function restore(w){
 
 // ---------- the stage the engine sees ----------
 const LV=[
-  {id:'bell',name:'Liberty Bell',goal:'Liberty Bell',at:[39.94810,-75.15010],size:1,time:180,blurb:'Start on Independence Mall and crack the most famous bell in America.'},
-  {id:'rocky',name:'Rocky Steps',goal:'Rocky statue',at:[39.96390,-75.17640],size:1,time:210,blurb:'Run up the Parkway like Rocky and swallow the champ at the foot of the Art Museum steps.'},
-  {id:'love',name:'LOVE Park',goal:'LOVE sculpture',at:[39.95330,-75.16850],size:1,time:240,blurb:'From Suburban Station, eat your way to the most famous sign in Philly.'},
-  {id:'boathouse',name:'Boathouse Row',goal:'Boathouse Row',at:[39.96700,-75.18240],size:1,time:300,blurb:'Grow along Kelly Drive and gulp down every boathouse on the Schuylkill.'},
-  {id:'rtm',name:'Reading Terminal Market',goal:'Reading Terminal Market',at:[39.95520,-75.15520],size:1,time:360,blurb:'Eat through Chinatown and swallow the whole market under the old train shed.'},
-  {id:'bfb',name:'Ben Franklin Bridge',goal:'Ben Franklin Bridge',at:[39.95180,-75.14350],size:1,time:360,blurb:'From Old City, grow big enough to swallow the blue tower of the bridge to Jersey.'},
-  {id:'pma',name:'Art Museum',goal:'Philadelphia Museum of Art',at:[39.96150,-75.17300],size:1,time:420,blurb:'Climb the Parkway and swallow the whole Philadelphia Museum of Art.'},
-  {id:'esp',name:'Eastern State',goal:'Eastern State Penitentiary',at:[39.96600,-75.16700],size:1,time:420,blurb:'Break into the castle-like prison of Fairmount, all of it.'},
-  {id:'linc',name:'The Linc',goal:'Lincoln Financial Field',map:'sports',at:[39.90330,-75.17300],size:1,time:600,blurb:'Crash the tailgate in the South Philly lots and swallow the Eagles\' stadium.'},
-  {id:'cityhall',name:'City Hall',goal:'City Hall',at:[39.95405,-75.16590],size:1,time:540,blurb:'From LOVE Park, eat Center City and take down William Penn himself.'}];
+  {id:'bell',name:'Liberty Bell',goal:'Liberty Bell',at:[39.95050,-75.15015],size:1,time:120,blurb:'Start on Independence Mall and crack the most famous bell in America.'},
+  {id:'rocky',name:'Rocky Steps',goal:'Rocky statue',at:[39.96390,-75.17640],size:1,time:150,blurb:'Run up the Parkway like Rocky and swallow the champ at the foot of the Art Museum steps.'},
+  {id:'love',name:'LOVE Park',goal:'LOVE sculpture',at:[39.95330,-75.16850],size:1,time:180,blurb:'From Suburban Station, eat your way to the most famous sign in Philly.'},
+  {id:'boathouse',name:'Boathouse Row',goal:'Boathouse Row',at:[39.96700,-75.18240],size:1,time:240,blurb:'Grow along Kelly Drive and gulp down every boathouse on the Schuylkill.'},
+  {id:'rtm',name:'Reading Terminal Market',goal:'Reading Terminal Market',at:[39.95520,-75.15520],size:1,time:330,blurb:'Eat through Chinatown and swallow the whole market under the old train shed.'},
+  {id:'bfb',name:'Ben Franklin Bridge',goal:'Ben Franklin Bridge',at:[39.95180,-75.14350],size:1,time:240,blurb:'From Old City, grow big enough to swallow the blue tower of the bridge to Jersey.'},
+  {id:'pma',name:'Art Museum',goal:'Philadelphia Museum of Art',at:[39.96150,-75.17300],size:1,time:330,blurb:'Climb the Parkway and swallow the whole Philadelphia Museum of Art.'},
+  {id:'esp',name:'Eastern State',goal:'Eastern State Penitentiary',at:[39.96825,-75.16787],size:1,time:270,blurb:'Break into the castle-like prison of Fairmount, all of it.'},
+  {id:'linc',name:'The Linc',goal:'Lincoln Financial Field',map:'sports',at:[39.90330,-75.17300],size:1,time:360,blurb:'Crash the tailgate in the South Philly lots and swallow the Eagles\' stadium.'},
+  {id:'cityhall',name:'City Hall',goal:'City Hall',at:[39.95405,-75.16590],size:1,time:480,blurb:'From LOVE Park, eat Center City and take down William Penn himself.'}];
 LV.forEach(L=>{L.start=GEO(L.at[0],L.at[1])});
 
 const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:GEO(39.95262,-75.16505),
   look:{fog:'#c4d8e6',hemi:.66,sun:1.25,wall:['#5a3f2a','#6e4d33','#4a3424','#7a5a3a','#3d2b1f'],ring:'#ff3d7f'},
-  unlocks:[{s:.9,n:'small street trees'},{s:2.1,n:'parked cars'},{s:3.2,n:'big street trees'},{s:4.6,n:'rowhouses'},{s:5.1,n:'SEPTA buses'},{s:9,n:'corner stores and churches'},{s:18,n:'apartment buildings'},{s:32,n:'office towers'},{s:46,n:'skyscrapers'},{s:72,n:'Eastern State'},{s:94,n:'City Hall'}],
+  unlocks:[{s:.9,n:'small street trees'},{s:1.95,n:'cars'},{s:3.2,n:'big street trees'},{s:4.6,n:'rowhouses'},{s:5.1,n:'SEPTA buses'},{s:9,n:'corner stores and churches'},{s:18,n:'apartment buildings'},{s:32,n:'office towers'},{s:46,n:'skyscrapers'},{s:72,n:'Eastern State'},{s:94,n:'City Hall'}],
   mapOf:L=>L&&L.map||'cc',
   ready(L){const w=worlds[this.mapOf(L)];return!!(w&&w.ready)},
   load(L,prog){return loadMap(this.mapOf(L),prog)},
@@ -772,7 +893,7 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
         o=api.add(s.name,s.s,s.h,pole,s.p.x,s.p.z,s.ry,null,true);if(o){const f=flagMesh(s.flag);f.position.set(.08,9.4,0);o.m.add(f)}}
       else o=api.TH(s.name,s.s,s.h,s.key,s.parts,s.p.x,s.p.z,{ry:s.ry,mv:null});
       if(o)E.reId(o,3e6+i)});
-    const st=L&&L.start?L.start:this.startAt;api.start.x=st.x;api.start.z=st.z},
+    const st=L&&L.start?L.start:this.startAt,os=openStart(w,st.x,st.z);api.start.x=os.x;api.start.z=os.z},
   update(dt){const w=W;if(!w)return;const hole=E.hole,R=E.R,state=E.state;
     U.seeH.value.set(hole.x,hole.z,R,state==='tour'?0:1);
     if((fdT-=dt)<=0){fdT=.1;inTheWay(w,hole,R,state)}
@@ -784,7 +905,9 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
     if(R<45){const pr=120+R*10;for(const ch of w.chunks){if(ch.pop||!ch.curbs.length)continue;if(Math.abs(ch.cx-hole.x)<pr+CH/2&&Math.abs(ch.cz-hole.z)<pr+CH/2){populate(w,ch);break}}}
     movers(w,dt,hole,state==='tour'?3:R);
     if(state!=='play')return;
-    blockHole(w,hole,R);
+    // walls are solid, but a hole that is pushing and not moving (grew inside a courtyard, wedged in an alley) gets to squeeze out
+    {const mv=Math.hypot(hole.x-stk.x,hole.z-stk.z);if((E.inMag||0)>.3&&mv<dt*(1+R*.15))stk.t+=dt;else stk.t=Math.max(0,stk.t-dt*1.5)}
+    blockHole(w,hole,R,Math.max(0,1-Math.max(0,stk.t-.5)/1));stk.x=hole.x;stk.z=hole.z;
     // swallow what fits
     const r=R,x0=Math.floor((hole.x-r)/CELL),x1=Math.floor((hole.x+r)/CELL),z0=Math.floor((hole.z-r)/CELL),z1=Math.floor((hole.z+r)/CELL);let n=0;
     for(let gx=x0;gx<=x1;gx++)for(let gz=z0;gz<=z1;gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
@@ -801,9 +924,9 @@ const REAL={name:'Philadelphia',ground:10,big:true,ringY:.22,levels:LV,startAt:G
   _w(){return W},
   setNight(k){U.night.value=k},
   curMap(){return W?W.key:'cc'},
-  growK(){return W&&W.key==='sports'?3.2:1}};
+  growK(){return W&&W.key==='sports'?2:1}};
 // how steeply the camera must look down to see the hole over the buildings on the camera's side
-let mt=0,mtT=0;
+let mt=0,mtT=0;const stk={x:0,z:0,t:0};
 function needTilt(w,hole,R){const cp=E.camera.position,vx=cp.x-hole.x,vz=cp.z-hole.z,vl=Math.hypot(vx,vz)||1,ux=vx/vl,uz=vz/vl,reach=Math.min(vl+40,260);let best=0;
   const g0x=Math.floor(hole.x/CELL),g0z=Math.floor(hole.z/CELL),gr=Math.ceil(reach/CELL)+2;
   for(let gx=g0x-gr;gx<=g0x+gr;gx++)for(let gz=g0z-gr;gz<=g0z+gr;gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
@@ -811,14 +934,14 @@ function needTilt(w,hole,R){const cp=E.camera.position,vx=cp.x-hole.x,vz=cp.z-ho
       const lat=Math.abs(dx*uz-dz*ux);if(lat>it.br*.8+R+3)continue;const near=Math.max(R+2,al-it.br*.75);const ang=Math.atan2(it.h-R*.3,near);if(ang>best)best=ang}}
   return Math.min(1.2,best*.88)}
 // buildings too big to swallow are solid: the hole slides along their walls instead of opening up inside them
-function blockHole(w,hole,R){const m=Math.max(.6,R*.38),g0x=Math.floor(hole.x/CELL),g0z=Math.floor(hole.z/CELL);
-  for(let pass=0;pass<2;pass++)for(let gx=g0x-3;gx<=g0x+3;gx++)for(let gz=g0z-3;gz<=g0z+3;gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
+function blockHole(w,hole,R,k=1){const m=Math.max(.6,R*.38)*k,g0x=Math.floor(hole.x/CELL),g0z=Math.floor(hole.z/CELL);
+  for(let pass=0;pass<2;pass++)for(let gx=g0x-4;gx<=g0x+4;gx++)for(let gz=g0z-4;gz<=g0z+4;gz++){const a=w.grid.get((gx+600)*4096+(gz+600));if(!a)continue;
     for(const idx of a){const it=w.items[idx];if(!it.ring||it.eaten||it.s<R*.92)continue;
       const dx=hole.x-it.x,dz=hole.z-it.z;if(dx*dx+dz*dz>(it.br+m)*(it.br+m))continue;
       const r=it.ring,n=r.length/2;let best=1e9,qx=0,qz=0;
       for(let i=0,j=n-1;i<n;j=i++){const ax=r[j*2],az=r[j*2+1],bx=r[i*2],bz=r[i*2+1],ex=bx-ax,ez=bz-az,L=ex*ex+ez*ez||1;
         let t=((hole.x-ax)*ex+(hole.z-az)*ez)/L;t=t<0?0:t>1?1:t;const px=ax+ex*t,pz=az+ez*t,d=(hole.x-px)**2+(hole.z-pz)**2;if(d<best){best=d;qx=px;qz=pz}}
-      const ins=inside(hole.x,hole.z,r),d=Math.sqrt(best);if(!ins&&d>=m)continue;
+      const ins=inside(hole.x,hole.z,r),d=Math.sqrt(best);if(!ins&&d>=m)continue;if(pass===0&&E.bump)E.bump(qx,Math.min(it.h,4),qz,it.s);
       let nx=hole.x-qx,nz=hole.z-qz,nl=Math.hypot(nx,nz);if(nl<1e-6){nx=dx;nz=dz;nl=Math.hypot(nx,nz)||1}nx/=nl;nz/=nl;if(ins){nx=-nx;nz=-nz}
       hole.x=qx+nx*m;hole.z=qz+nz*m}}}
 STG.philly=REAL;REAL.fallback=OLD;
